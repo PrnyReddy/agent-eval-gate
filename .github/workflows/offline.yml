@@ -36,6 +36,8 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync --locked
+      - name: Models the key can call
+        run: uv run python -m agent_eval_gate models gemini | grep -i -E "flash|gemma" || true
       - name: Baseline trials
         run: uv run python -m agent_eval_gate run --k "$K" --out results/baseline
       - name: Fetch the extra run's trials

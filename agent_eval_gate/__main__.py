@@ -23,6 +23,8 @@ def main(argv=None):
     a = sub.add_parser("audit", help="LLM judge against the state check, on cached trials")
     a.add_argument("runs", nargs="+")
     a.add_argument("--out", default="results/audit.json")
+    m = sub.add_parser("models", help="list the models a key can call, e.g. `models gemini`")
+    m.add_argument("api", choices=["gemini", "openrouter"])
     rep = sub.add_parser("report", help="write docs/index.html")
     rep.add_argument("--runs", nargs="+", default=["results/baseline"])
     args = p.parse_args(argv)
@@ -63,6 +65,13 @@ def main(argv=None):
         (ROOT / args.out).parent.mkdir(parents=True, exist_ok=True)
         (ROOT / args.out).write_text(json.dumps(result, indent=1) + "\n")
         print(json.dumps(result["matrix"], indent=1))
+        return 0
+
+    if args.cmd == "models":
+        from .agent import make_client
+
+        for model in make_client(f"{args.api}/x").models.list():
+            print(model.id)
         return 0
 
     if args.cmd == "report":
