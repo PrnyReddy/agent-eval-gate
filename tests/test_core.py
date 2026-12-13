@@ -169,3 +169,14 @@ def test_tool_call_echo_keeps_thought_signature():
         "id": "c1", "type": "function", "function": {"name": "get_order", "arguments": "{}"},
         "extra_content": {"google": {"thought_signature": "sig"}}})
     assert echo(call)["extra_content"] == {"google": {"thought_signature": "sig"}}
+
+
+def test_pace_spaces_requests():
+    import time
+
+    from agent_eval_gate.agent import Pace
+
+    pace, start = Pace(per_minute=600), time.monotonic()  # one every 0.1 s
+    for _ in range(4):
+        pace.wait()
+    assert 0.29 < time.monotonic() - start < 0.5

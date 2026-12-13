@@ -6,6 +6,7 @@ Every run is recorded as OpenTelemetry GenAI spans: invoke_agent > chat > execut
 import json
 import os
 import secrets
+import threading
 import time
 
 from .store import TOOLS, WRITE_TOOLS, Store, ToolError
@@ -85,7 +86,27 @@ def make_client(spec):
     return OpenAI(base_url=url, api_key=os.environ.get(key_env), max_retries=8)
 
 
+class Pace:
+    """Spaces requests evenly across threads: the free tier allows 15 requests a minute per model."""
+
+    def __init__(self, per_minute=None):
+        self.gap = 60 / per_minute if per_minute else 0
+        self.next = 0.0
+        self.lock = threading.Lock()
+
+    def wait(self):
+        with self.lock:
+            now = time.monotonic()
+            slot = max(now, self.next)
+            self.next = slot + self.gap
+        time.sleep(slot - now)
+
+
+PACE = Pace()
+
+
 def chat(client, model, messages, temperature, **extra):
+    PACE.wait()
     if temperature is not None:
         extra["temperature"] = temperature
     return client.chat.completions.create(model=model, messages=messages, max_tokens=2048, **extra)

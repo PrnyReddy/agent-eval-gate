@@ -3,5 +3,6 @@
   "temperature": 0,
   "k": 5,
   "max_steps": 8,
-  "judge_model": "gemini/gemini-3.5-flash"
+  "judge_model": "gemini/gemini-3.5-flash",
+  "requests_per_minute": 14
 }

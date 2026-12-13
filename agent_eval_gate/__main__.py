@@ -41,6 +41,10 @@ def main(argv=None):
     args = p.parse_args(argv)
     load_dotenv()
     cfg = load_config()
+    if cfg.get("requests_per_minute"):
+        from . import agent
+
+        agent.PACE = agent.Pace(cfg["requests_per_minute"])
 
     if args.cmd == "run":
         from .agent import make_client
@@ -49,11 +53,11 @@ def main(argv=None):
         cfg["model"] = args.model or cfg["model"]
         trials = run_trials(make_client(cfg["model"]), cfg, k, args.workers, args.tasks)
         broken = [t["infra_error"] for t in trials if t["infra_error"]]
+        summary = summarize_trials(trials, cfg, k) if len(broken) < len(trials) else {}
+        save(trials, summary, args.out)  # keep finished runs even if others failed: quota is scarce
         if len(broken) > compare.MAX_INFRA_ERRORS * len(trials):
-            print(f"{len(broken)} of {len(trials)} runs failed on API errors, first: {broken[0]}")
+            print(f"{len(broken)} of {len(trials)} runs failed on API errors, first: {broken[0][:500]}")
             return 2
-        summary = summarize_trials(trials, cfg, k)
-        save(trials, summary, args.out)
         print(json.dumps({key: v for key, v in summary.items() if key != "per_task"}, indent=1))
         for task, (c, n) in summary["per_task"].items():
             print(f"  {task:18} {c}/{n}")
