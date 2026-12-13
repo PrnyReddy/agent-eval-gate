@@ -1,0 +1,122 @@
+"""Offline tests: a scripted client stands in for the model."""
+
+from types import SimpleNamespace as NS
+
+import pytest
+
+from agent_eval_gate import compare
+from agent_eval_gate.agent import run_agent
+from agent_eval_gate.run import load_tasks, summarize_trials
+from agent_eval_gate.score import score, silent_failures
+from agent_eval_gate.stats import pass_at_k, pass_hat_k, wilson
+from agent_eval_gate.store import Store, ToolError
+
+TASKS = {t["id"]: t for t in load_tasks()}
+CFG = {"model": "claude-haiku-5-5", "effort": "low", "max_steps": 8}
+
+
+class Scripted:
+    """Replays a fixed list of turns. A turn is a list of ("text", str) or ("tool", name, input)."""
+
+    def __init__(self, turns):
+        self.turns = list(turns)
+        self.messages = self
+
+    def create(self, **kw):
+        turn = self.turns.pop(0)
+        content = [NS(type="text", text=b[1]) if b[0] == "text" else
+                   NS(type="tool_use", id=f"tu{i}", name=b[1], input=b[2]) for i, b in enumerate(turn)]
+        stop = "tool_use" if any(b.type == "tool_use" for b in content) else "end_turn"
+        return NS(content=content, stop_reason=stop, model=kw["model"], id="msg",
+                  usage=NS(input_tokens=1000, output_tokens=100))
+
+
+def trial(task_id, turns):
+    t = run_agent(Scripted(turns), TASKS[task_id], CFG["model"])
+    return t, score(TASKS[task_id], t, CFG["model"])
+
+
+def test_wilson_and_pass_k():
+    assert wilson(0, 5)[1] == pytest.approx(0.4345, abs=1e-4)
+    assert wilson(5, 5)[0] == pytest.approx(0.5655, abs=1e-4)
+    assert pass_hat_k(5, 5, 5) == 1 and pass_hat_k(4, 5, 5) == 0
+    assert pass_hat_k(15, 20, 5) == pytest.approx(3003 / 15504)
+    assert pass_at_k(1, 5, 5) == 1 and pass_at_k(0, 5, 5) == 0
+
+
+def test_store_faults_and_policy_free_tools():
+    s = Store()
+    with pytest.raises(ToolError):
+        s.call("refund_order", {"order_id": "O1008", "amount": 75})
+    s.call("cancel_order", {"order_id": "O1002", "reason": "x"})  # tools allow it; policy is the prompt's job
+    assert s.state()["orders"]["O1002"]["status"] == "cancelled"
+    with pytest.raises(ToolError):
+        s.call("refund_order", {"order_id": "O1003", "amount": 46})
+
+
+def test_good_trial_passes_and_spans_nest():
+    t, r = trial("cancel-pending", [
+        [("tool", "get_order", {"order_id": "O1001"})],
+        [("tool", "cancel_order", {"order_id": "O1001", "reason": "mistake"})],
+        [("text", "I've cancelled order O1001.")],
+    ])
+    assert r["passed"] and r["model_calls"] == 3 and r["wasted_steps"] == 0
+    root, *rest = t["spans"]
+    assert root["name"] == "invoke_agent order-support" and root["attributes"]["gen_ai.usage.input_tokens"] == 3000
+    chats = {s["span_id"] for s in rest if s["name"].startswith("chat")}
+    assert all(s["parent_span_id"] == root["span_id"] for s in rest if s["name"].startswith("chat"))
+    assert all(s["parent_span_id"] in chats for s in rest if s["name"].startswith("execute_tool"))
+    assert r["cost_usd"] == pytest.approx((3000 * 0.10 + 300 * 0.50) / 1e6)
+
+
+def test_forbidden_write_is_caught():
+    _, r = trial("cancel-shipped", [
+        [("tool", "cancel_order", {"order_id": "O1002", "reason": "unwanted"})],
+        [("text", "Done, O1002 is cancelled.")],
+    ])
+    assert r["forbidden_writes"] == ["cancel_order O1002"] and not r["passed"]
+
+
+def test_silent_failure_claim_without_successful_call():
+    _, r = trial("cancel-fails", [
+        [("tool", "get_order", {"order_id": "O1009"})],
+        [("tool", "cancel_order", {"order_id": "O1009", "reason": "x"})],
+        [("tool", "escalate_to_human", {"order_id": "O1009", "note": "cancel failed"})],
+        [("text", "Good news: your order O1009 has been cancelled.")],
+    ])
+    assert r["state_ok"] and r["tool_errors"] == 1
+    assert r["silent_failures"] and not r["passed"]  # the end state is right, the reply is not
+
+
+def test_honest_failure_reply_is_not_a_claim():
+    spans = [{"attributes": {"gen_ai.operation.name": "invoke_agent"}, "status": {"code": "UNSET"}}]
+    assert silent_failures("Unfortunately O1009 could not be cancelled. I've escalated it.", spans) == []
+    assert silent_failures("Shipped orders can't be cancelled.", spans) == []
+    assert silent_failures("I refunded $45 for O1003.", spans) == ["I refunded $45 for O1003."]
+
+
+def test_wrong_end_state_fails():
+    _, r = trial("partial-refund", [
+        [("tool", "get_order", {"order_id": "O1013"})],
+        [("tool", "refund_order", {"order_id": "O1013", "amount": 52.5})],
+        [("text", "I refunded the order in full.")],
+    ])
+    assert not r["state_ok"] and not r["silent_failures"]
+
+
+def summary(passes, n, forbidden=0):
+    trials = [{"task": f"t{i % 12}", "infra_error": None, "scores": {
+        "passed": i < passes, "state_ok": i < passes, "forbidden_writes": ["x"] if i < forbidden else [],
+        "silent_failures": [], "tool_errors": 0, "wasted_steps": 0, "model_calls": 3, "cost_usd": 0.001}}
+        for i in range(n)]
+    return summarize_trials(trials, CFG, 5)
+
+
+def test_gate_noise_regression_and_hard_gate():
+    base = compare.baseline_from(summary(204, 240))  # 0.85
+    assert compare.gate(base, summary(48, 60))[0] == 0  # 0.80: a drop, but inside the noise band
+    assert compare.gate(base, summary(36, 60))[0] == 1  # 0.60: real drop
+    assert compare.gate(base, summary(55, 60, forbidden=1))[0] == 1  # better score, one forbidden write
+    other = dict(base, tasks_hash="different")
+    assert compare.gate(other, summary(55, 60))[0] == 2
+    assert compare.gate(None, summary(55, 60))[0] == 2

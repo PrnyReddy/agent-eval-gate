@@ -1,0 +1,70 @@
+"""Command line: run, gate, audit, report."""
+
+import argparse
+import json
+import sys
+
+from . import compare
+from .run import ROOT, load_config, load_trials, run_trials, save, summarize_trials
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="agent_eval_gate")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run", help="run every task k times")
+    r.add_argument("--k", type=int)
+    r.add_argument("--out", default="runs/latest")
+    r.add_argument("--tasks", nargs="*")
+    r.add_argument("--workers", type=int, default=8)
+    g = sub.add_parser("gate", help="compare a run with baseline.json")
+    g.add_argument("--run", default="runs/latest")
+    g.add_argument("--update", action="store_true", help="make this run the new baseline")
+    a = sub.add_parser("audit", help="LLM judge against the state check, on cached trials")
+    a.add_argument("runs", nargs="+")
+    a.add_argument("--out", default="results/audit.json")
+    rep = sub.add_parser("report", help="write docs/index.html")
+    rep.add_argument("--runs", nargs="+", default=["results/baseline"])
+    args = p.parse_args(argv)
+    cfg = load_config()
+
+    if args.cmd == "run":
+        from .agent import make_client
+
+        k = args.k or cfg["k"]
+        trials = run_trials(make_client(), cfg, k, args.workers, args.tasks)
+        summary = summarize_trials(trials, cfg, k)
+        save(trials, summary, args.out)
+        print(json.dumps({key: v for key, v in summary.items() if key != "per_task"}, indent=1))
+        for task, (c, n) in summary["per_task"].items():
+            print(f"  {task:18} {c}/{n}")
+        return 0
+
+    if args.cmd == "gate":
+        summary = json.loads(open(f"{args.run}/summary.json").read())
+        if args.update:
+            (ROOT / "baseline.json").write_text(json.dumps(compare.baseline_from(summary), indent=1) + "\n")
+            print(f"baseline.json updated from {args.run}")
+            return 0
+        code, lines = compare.gate(compare.load(ROOT / "baseline.json"), summary)
+        print("\n".join(lines))
+        return code
+
+    if args.cmd == "audit":
+        from .agent import make_client
+        from .judge import audit
+
+        result = audit(make_client(), [t for d in args.runs for t in load_trials(d)], cfg["judge_model"])
+        (ROOT / args.out).parent.mkdir(parents=True, exist_ok=True)
+        (ROOT / args.out).write_text(json.dumps(result, indent=1) + "\n")
+        print(json.dumps(result["matrix"], indent=1))
+        return 0
+
+    if args.cmd == "report":
+        from .report import build
+
+        print(build(args.runs))
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
