@@ -106,6 +106,7 @@ class Pace:
 
 
 PACE = Pace()
+SENT = threading.local()  # when this thread's last request actually left, after any pacing wait
 
 
 def chat(client, model, messages, temperature, max_tokens=2048, retries=4, **extra):
@@ -125,6 +126,7 @@ def chat(client, model, messages, temperature, max_tokens=2048, retries=4, **ext
 
 def _chat(client, model, messages, temperature, max_tokens, **extra):
     PACE.wait()
+    SENT.ns = now_ns()
     if temperature is not None:
         extra["temperature"] = temperature
     return client.chat.completions.create(model=model, messages=messages, max_tokens=max_tokens, **extra)
@@ -168,6 +170,7 @@ def run_agent(client, task, spec, temperature=None, max_steps=8):
             resp = chat(client, model, messages, temperature, tools=FUNCTIONS)
             if not resp.choices:
                 raise RuntimeError(f"no choices in response: {extra_field(resp, 'error')}")
+            span.data["start_time_unix_nano"] = getattr(SENT, "ns", span.data["start_time_unix_nano"])
             choice = resp.choices[0]
             msg = choice.message
             calls = msg.tool_calls or []
