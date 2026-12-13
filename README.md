@@ -63,7 +63,7 @@ and a 95% Wilson interval on the pass rate.
 baseline pass rate is above the PR run's 95% Wilson upper bound. It also prints what a naive "fail on any drop" gate
 would have said. Exit 0 passes, 1 is a regression, 2 means the baseline is missing or the task set changed.
 
-**The judge audit** runs once, offline, on the cached runs. A stronger model (Gemini 3.5 Flash) grades each run from
+**The judge audit** runs once, offline, on the cached runs. A model from another family (NVIDIA Nemotron 3.5 Super, free on OpenRouter) grades each run from
 the policy, the request, every tool call with its result, and the final reply. Its verdicts are compared with the
 deterministic checks. It is not part of the per-PR gate, so it costs nothing per pull request.
 
