@@ -75,6 +75,9 @@ def split(spec):
     api, model = spec.split("/", 1)
     if api not in APIS:
         raise ValueError(f"model must start with one of {sorted(APIS)}/, got {spec!r}")
+    # The account has credit, so a paid OpenRouter model would be billed: only free variants unless asked.
+    if api == "openrouter" and not model.endswith(":free") and os.environ.get("ALLOW_PAID_MODELS") != "1":
+        raise ValueError(f"{spec} is a paid OpenRouter model; use a :free one or set ALLOW_PAID_MODELS=1")
     return api, model
 
 

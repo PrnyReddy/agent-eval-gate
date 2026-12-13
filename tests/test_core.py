@@ -192,3 +192,12 @@ def test_merge_renumbers_and_drops_api_errors(tmp_path):
     save([row, dict(row, infra_error="429")], {}, tmp_path / "b")
     assert main(["merge", str(tmp_path / "a"), str(tmp_path / "b"), "--out", str(tmp_path / "m")]) == 0
     assert [x["trial"] for x in load_trials(tmp_path / "m")] == [0, 1, 2]
+
+
+def test_paid_openrouter_models_are_refused(monkeypatch):
+    from agent_eval_gate.agent import split
+
+    monkeypatch.delenv("ALLOW_PAID_MODELS", raising=False)
+    assert split("openrouter/google/gemma-4-31b-it:free") == ("openrouter", "google/gemma-4-31b-it:free")
+    with pytest.raises(ValueError):
+        split("openrouter/anthropic/claude-sonnet-5.5")
