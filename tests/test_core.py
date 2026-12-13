@@ -140,3 +140,14 @@ def test_judge_audit_table():
     assert out["matrix"]["judge_pass_rule_fail"] == 1 and out["agreement"] == 0.5
     assert out["judge_passed_despite"]["forbidden_write"] == {"judge_pass": 1, "of": 1}
     assert out["self_agreement"] == {"same": 2, "of": 2}
+
+
+def test_flake_rates_on_unchanged_agent():
+    from agent_eval_gate.report import flake_rates
+
+    # 12 tasks, 20 runs each, 17 pass: an unchanged agent at 0.85
+    trials = [{"task": f"t{t}", "scores": {"passed": i < 17}} for t in range(12) for i in range(20)]
+    f = flake_rates(trials, reps=500)
+    assert f["base_rate"] == 0.85
+    assert f["any_drop"] > 0.3  # a naive gate fails the unchanged agent often
+    assert f["noise_aware"] < 0.05

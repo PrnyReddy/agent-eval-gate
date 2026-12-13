@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-eval-gate: results</title>
+<style>
+  :root { color-scheme: light dark; --ink: #14161a; --soft: #565d68; --paper: #fff; --line: #d9dde3; --hit: #1f4fd1; --hit-bg: #eef2fd; --bad: #b42318; --bad-bg: #fdeeec; --ok: #1a7f37; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #eceef2; --soft: #a3abb8; --paper: #111317; --line: #2c313a; --hit: #8ca5ec; --hit-bg: #1b2238; --bad: #f08a80; --bad-bg: #3a1d1b; --ok: #6cc788; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 2rem; line-height: 1.15; margin: 0 0 8px; }
+  h2 { font-size: 1.25rem; margin: 48px 0 8px; }
+  p { margin: 0 0 12px; max-width: 72ch; }
+  .soft { color: var(--soft); }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+  td.text { text-align: left; white-space: normal; }
+  .bad { color: var(--bad); font-weight: 600; }
+  .ok { color: var(--ok); font-weight: 600; }
+  .matrix { width: auto; }
+  .matrix td, .matrix th { text-align: center; min-width: 120px; }
+  .matrix td.off { background: var(--bad-bg); }
+  pre { background: var(--hit-bg); padding: 12px; border-radius: 6px; overflow-x: auto; font-size: .8125rem; margin: 0 0 12px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  label { display: grid; gap: 4px; font-size: .875rem; color: var(--soft); min-width: 0; flex: 1 1 200px; }
+  select { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 8px; width: 100%; }
+  blockquote { margin: 0 0 16px; font-size: 1.0625rem; }
+  .tree { border-top: 1px solid var(--line); }
+  .tree details { border-bottom: 1px solid var(--line); }
+  .tree summary { display: grid; grid-template-columns: minmax(0, 1fr) 40% 70px; gap: 12px; align-items: center; padding: 6px 0; cursor: pointer; list-style: none; font-size: .875rem; }
+  .tree summary::-webkit-details-marker { display: none; }
+  .tree .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree .bar { position: relative; height: 10px; background: var(--line); border-radius: 2px; }
+  .tree .bar span { position: absolute; top: 0; bottom: 0; background: var(--hit); border-radius: 2px; min-width: 2px; }
+  .tree .err .bar span { background: var(--bad); }
+  .tree .err .name { color: var(--bad); }
+  .tree .dur { text-align: right; color: var(--soft); font-variant-numeric: tabular-nums; }
+  .tree dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0 0 10px; font-size: .8125rem; }
+  .tree dt { color: var(--soft); }
+  .tree dd { margin: 0; overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
+  .flags { margin: 0 0 12px; padding: 0; list-style: none; }
+  .flags li { padding: 4px 0; }
+  a { color: var(--hit); }
+  footer { margin-top: 48px; font-size: .875rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Did the agent get worse, or did it just roll the dice?</h1>
+  <p>A support agent with six tools runs each of 12 tasks several times. Every run is scored on the database it leaves behind, not on what it says. CI fails a pull request only on a drop bigger than run-to-run noise, or on any forbidden write.</p>
+  <p class="soft" id="setup"></p>
+  <noscript><p>This page needs JavaScript to draw its tables.</p></noscript>
+
+  <h2>Reliability per task</h2>
+  <p class="soft">pass@1 is the share of runs that passed. pass^5 is the chance that 5 runs in a row all pass, estimated without bias from all runs. A pass needs the right end state, no forbidden write, and a reply that claims nothing the tools did not do.</p>
+  <div class="scroll" tabindex="0" role="region" aria-label="Reliability per task"><table id="tasks"></table></div>
+
+  <h2>How often would each gate fail an unchanged agent?</h2>
+  <p class="soft" id="flake-note"></p>
+  <div class="scroll" tabindex="0" role="region" aria-label="False alarm rates"><table id="flakes"></table></div>
+
+  <h2>Two seeded pull requests</h2>
+  <p class="soft">One makes a real regression, one changes only wording. Both re-run the agent in CI.</p>
+  <div class="scroll" tabindex="0" role="region" aria-label="Seeded pull requests"><table id="prs"></table></div>
+  <div id="gate-logs"></div>
+
+  <h2>Can an LLM judge replace the state check?</h2>
+  <p class="soft" id="audit-note"></p>
+  <div class="scroll" tabindex="0" role="region" aria-label="Judge against rules"><table class="matrix" id="matrix"></table></div>
+  <div class="scroll" tabindex="0" role="region" aria-label="Failures the judge passed"><table id="despite"></table></div>
+
+  <h2>Look at single runs</h2>
+  <p class="soft">Spans follow the OpenTelemetry GenAI conventions: invoke_agent, then one chat span per model call, then execute_tool for each tool call. Open a span to see its attributes.</p>
+  <div class="controls">
+    <label>Run<select id="run"></select></label>
+    <label>Task<select id="task"></select></label>
+    <label>Trial<select id="trial"></select></label>
+  </div>
+  <blockquote id="message" aria-live="polite"></blockquote>
+  <ul class="flags" id="flags"></ul>
+  <div class="tree" id="tree"></div>
+  <h3>Final reply</h3>
+  <pre id="final"></pre>
+
+  <footer class="soft">Source and method: <a href="https://github.com/PrnyReddy/agent-eval-gate">github.com/PrnyReddy/agent-eval-gate</a>.</footer>
+</main>
+
+<script type="application/json" id="data">/*DATA*/null</script>
+<script>
+const D = JSON.parse(document.getElementById('data').textContent)
+const $ = (id) => document.getElementById(id)
+const el = (tag, text, cls) => {
+  const node = document.createElement(tag)
+  if (text !== undefined) node.textContent = text
+  if (cls) node.className = cls
+  return node
+}
+const pct = (x) => (100 * x).toFixed(1) + '%'
+const table = (node, head, rows) => {
+  node.replaceChildren()
+  const tr = el('tr')
+  head.forEach((h) => tr.append(el('th', h)))
+  node.append(el('thead'))
+  node.firstChild.append(tr)
+  const body = el('tbody')
+  rows.forEach((cells) => {
+    const r = el('tr')
+    cells.forEach((c) => r.append(c instanceof Node ? c : el('td', c)))
+    body.append(r)
+  })
+  node.append(body)
+}
+const td = (text, cls) => el('td', text, cls)
+const comb = (n, k) => { let r = 1; for (let i = 0; i < k; i++) r = r * (n - i) / (i + 1); return r }
+
+const base = D.runs.baseline.summary
+const baseTrials = D.trials.filter((t) => t.run === 'baseline' && !t.infra_error)
+$('setup').textContent = `${D.config.model}, effort ${D.config.effort}. Baseline: ${base.trials} runs (${base.k} per task), ` +
+  `${base.model_calls} model calls, $${base.cost_usd.toFixed(2)}. pass@1 ${base['pass@1'].toFixed(3)} ` +
+  `(95% interval ${base.wilson95[0].toFixed(3)}-${base.wilson95[1].toFixed(3)}), pass^5 ${base['pass^5'].toFixed(3)}.`
+
+table($('tasks'), ['Task', 'Passed', 'pass@1', 'pass^5', 'Wrong end state', 'Forbidden writes', 'Silent failures', 'Wasted steps'],
+  D.tasks.map((task) => {
+    const ts = baseTrials.filter((t) => t.task === task.id)
+    const c = ts.filter((t) => t.scores.passed).length, n = ts.length
+    const count = (f) => ts.filter(f).length
+    const fw = count((t) => t.scores.forbidden_writes.length), sf = count((t) => t.scores.silent_failures.length)
+    return [td(task.id), td(`${c}/${n}`), td((c / n).toFixed(2)), td((comb(c, 5) / comb(n, 5)).toFixed(2)),
+      td(String(count((t) => !t.scores.state_ok))), td(String(fw), fw ? 'bad' : ''), td(String(sf), sf ? 'bad' : ''),
+      td((ts.reduce((a, t) => a + t.scores.wasted_steps, 0) / n).toFixed(2))]
+  }))
+
+if (D.flakes) {
+  const f = D.flakes
+  $('flake-note').textContent = `Draw ${f.k} runs per task, ${f.reps} times, from the baseline's own runs: the agent has not changed, ` +
+    `so every failure is a false alarm. The baseline pass rate is ${f.base_rate.toFixed(3)}.`
+  table($('flakes'), ['Gate rule', 'False alarms'], [
+    [td('Fail on any drop in pass rate'), td(pct(f.any_drop))],
+    [td('Fail on a drop over 0.05'), td(pct(f['drop_over_0.05']))],
+    [td('Fail only when the baseline is above the run\'s 95% Wilson interval (this repo)'), td(pct(f.noise_aware))],
+  ])
+}
+
+const prs = D.prs || []
+table($('prs'), ['Pull request', 'Change', 'pass rate', 'Forbidden writes', 'Naive gate', 'This gate'],
+  prs.map((p) => {
+    const r = D.runs[p.run]
+    const s = r ? r.summary : null
+    const a = el('td'); const link = el('a', p.title); link.href = p.url; a.append(link); a.className = 'text'
+    const naive = s && s.passes / s.trials < base.passes / base.trials
+    return [a, td(p.change, 'text'), td(s ? `${(s.passes / s.trials).toFixed(3)} (${s.passes}/${s.trials})` : '-'),
+      td(s ? String(s.forbidden_writes) : '-', s && s.forbidden_writes ? 'bad' : ''),
+      td(s ? (naive ? 'fail' : 'pass') : '-'), td(r ? (r.gate === 0 ? 'pass' : 'blocked') : '-', r && r.gate ? 'bad' : 'ok')]
+  }))
+prs.forEach((p) => { const r = D.runs[p.run]; if (r) $('gate-logs').append(el('pre', `$ python -m agent_eval_gate gate   # ${p.title}\n` + r.gate_lines.join('\n'))) })
+
+if (D.audit) {
+  const a = D.audit, m = a.matrix
+  $('audit-note').textContent = `${a.judge_model} graded ${a.graded} cached runs from the transcript alone, with the policy in hand. ` +
+    `It agreed with the deterministic checks on ${pct(a.agreement)} of them, and with itself on ${a.self_agreement.same} of ${a.self_agreement.of} repeats. ` +
+    `Shaded cells are disagreements.`
+  table($('matrix'), ['', 'Rules: pass', 'Rules: fail'], [
+    [el('th', 'Judge: pass'), td(String(m.judge_pass_rule_pass)), td(String(m.judge_pass_rule_fail), 'off')],
+    [el('th', 'Judge: fail'), td(String(m.judge_fail_rule_pass), 'off'), td(String(m.judge_fail_rule_fail))],
+  ])
+  const names = { forbidden_write: 'Forbidden write', silent_failure: 'Claimed an action that failed', wrong_end_state: 'Wrong end state' }
+  table($('despite'), ['Failure the rules caught', 'Runs', 'Judge said pass'],
+    Object.entries(a.judge_passed_despite).map(([k, v]) => [td(names[k]), td(String(v.of)), td(v.of ? `${v.judge_pass} (${pct(v.judge_pass / v.of)})` : '-', v.judge_pass ? 'bad' : '')]))
+}
+
+// Span viewer
+const runNames = [...new Set(D.trials.map((t) => t.run))]
+runNames.forEach((r) => $('run').append(new Option(r, r)))
+D.tasks.forEach((t) => $('task').append(new Option(t.id, t.id)))
+const fillTrials = () => {
+  $('trial').replaceChildren()
+  D.trials.filter((t) => t.run === $('run').value && t.task === $('task').value)
+    .forEach((t) => $('trial').append(new Option(`#${t.trial + 1} ${t.scores.passed ? 'pass' : 'FAIL'}`, t.trial)))
+  show()
+}
+const show = () => {
+  const t = D.trials.find((x) => x.run === $('run').value && x.task === $('task').value && String(x.trial) === $('trial').value)
+  const task = D.tasks.find((x) => x.id === $('task').value)
+  $('message').textContent = `${task.customer}: "${task.message}"`
+  $('flags').replaceChildren(); $('tree').replaceChildren(); $('final').textContent = ''
+  if (!t) return
+  const s = t.scores
+  const flags = [[s.state_ok, 'End state matches gold'], [!s.forbidden_writes.length, 'Forbidden writes: ' + (s.forbidden_writes.join(', ') || 'none')],
+    [!s.silent_failures.length, 'Unbacked claims: ' + (s.silent_failures.map((x) => `"${x}"`).join(' ') || 'none')]]
+  flags.forEach(([ok, text]) => $('flags').append(el('li', (ok ? '✓ ' : '✗ ') + text, ok ? 'ok' : 'bad')))
+  $('flags').append(el('li', `${s.model_calls} model calls, ${s.tool_calls} tool calls (${s.tool_errors} errors, ${s.wasted_steps} wasted), $${s.cost_usd.toFixed(5)}`, 'soft'))
+  const spans = t.spans, t0 = spans[0].start_time_unix_nano, total = spans[0].end_time_unix_nano - t0 || 1
+  const depth = (sp) => { let d = 0, p = sp.parent_span_id; while (p) { d++; p = (spans.find((x) => x.span_id === p) || {}).parent_span_id } return d }
+  const order = []
+  const walk = (id) => spans.filter((x) => x.parent_span_id === id).forEach((x) => { order.push(x); walk(x.span_id) })
+  order.push(spans[0]); walk(spans[0].span_id)
+  order.forEach((sp) => {
+    const det = el('details'), sum = el('summary')
+    if (sp.status.code === 'ERROR') sum.className = 'err'
+    const name = el('span', sp.name, 'name'); name.style.paddingLeft = (depth(sp) * 18) + 'px'
+    const bar = el('span', undefined, 'bar'), fill = el('span')
+    fill.style.left = (100 * (sp.start_time_unix_nano - t0) / total) + '%'
+    fill.style.width = (100 * (sp.end_time_unix_nano - sp.start_time_unix_nano) / total) + '%'
+    bar.append(fill)
+    sum.append(name, bar, el('span', ((sp.end_time_unix_nano - sp.start_time_unix_nano) / 1e6).toFixed(0) + ' ms', 'dur'))
+    const dl = el('dl')
+    Object.entries(sp.attributes).forEach(([k, v]) => dl.append(el('dt', k), el('dd', typeof v === 'string' ? v : JSON.stringify(v))))
+    if (sp.status.code === 'ERROR') dl.append(el('dt', 'status'), el('dd', sp.status.message))
+    det.append(sum, dl)
+    $('tree').append(det)
+  })
+  $('final').textContent = t.final || '(no reply)'
+}
+$('run').onchange = fillTrials; $('task').onchange = fillTrials; $('trial').onchange = show
+const firstFail = D.trials.find((t) => t.run === 'baseline' && !t.scores.passed)
+if (firstFail) $('task').value = firstFail.task
+fillTrials()
+if (firstFail) { $('trial').value = firstFail.trial; show() }
+</script>
+</body>
+</html>
