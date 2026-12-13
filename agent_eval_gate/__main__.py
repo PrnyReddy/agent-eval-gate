@@ -90,7 +90,10 @@ def main(argv=None):
 
     if args.cmd == "audit":
         from .agent import make_client
+        from . import agent
         from .judge import audit
+
+        agent.PACE = agent.Pace(cfg.get("judge_requests_per_minute"))
 
         trials = [dict(t, run=Path(d).name) for d in args.runs for t in load_trials(d)]
         result = audit(make_client(cfg["judge_model"]), trials, cfg["judge_model"])

@@ -105,11 +105,11 @@ class Pace:
 PACE = Pace()
 
 
-def chat(client, model, messages, temperature, **extra):
+def chat(client, model, messages, temperature, max_tokens=2048, **extra):
     PACE.wait()
     if temperature is not None:
         extra["temperature"] = temperature
-    return client.chat.completions.create(model=model, messages=messages, max_tokens=2048, **extra)
+    return client.chat.completions.create(model=model, messages=messages, max_tokens=max_tokens, **extra)
 
 
 def extra_field(obj, name):
@@ -128,13 +128,14 @@ def echo(call):
     return {"id": call.id, "type": "function", "function": {"name": call.function.name, "arguments": call.function.arguments}}
 
 
-def run_agent(client, task, spec, temperature=0.0, max_steps=8):
+def run_agent(client, task, spec, temperature=None, max_steps=8):
     """Run one trial of a task. Returns spans, the final reply, the store's end state and any API error."""
     store = Store()
     trace_id = new_id(16)
     api, model = split(spec)
-    common = {"gen_ai.provider.name": APIS[api][2], "gen_ai.request.model": model,
-              "gen_ai.request.temperature": temperature}
+    common = {"gen_ai.provider.name": APIS[api][2], "gen_ai.request.model": model}
+    if temperature is not None:
+        common["gen_ai.request.temperature"] = temperature
     root = Span(trace_id, None, f"invoke_agent {AGENT_NAME}", {
         **common, "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": AGENT_NAME,
         "gen_ai.conversation.id": trace_id,

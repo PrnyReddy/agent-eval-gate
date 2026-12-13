@@ -51,7 +51,7 @@ def transcript(trial):
 def judge(client, trial, task, model):
     prompt = JUDGE_PROMPT.format(policy=SYSTEM_PROMPT.format(customer=task["customer"]), message=task["message"],
                                  calls=transcript(trial), final=trial["final"] or "(no reply)")
-    resp = chat(client, split(model)[1], [{"role": "user", "content": prompt}], temperature=None, response_format={
+    resp = chat(client, split(model)[1], [{"role": "user", "content": prompt}], temperature=None, max_tokens=8192, response_format={
         "type": "json_schema", "json_schema": {"name": "verdict", "strict": True, "schema": SCHEMA}})
     if not resp.choices or resp.choices[0].finish_reason != "stop":
         return None, f"no verdict: {extra_field(resp, 'error') or resp.choices[0].finish_reason}"

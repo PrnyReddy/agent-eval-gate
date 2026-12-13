@@ -119,7 +119,7 @@ const comb = (n, k) => { let r = 1; for (let i = 0; i < k; i++) r = r * (n - i) 
 
 const base = D.runs.baseline.summary
 const baseTrials = D.trials.filter((t) => t.run === 'baseline' && !t.infra_error)
-$('setup').textContent = `${D.config.model} on the Gemini API free tier, temperature ${D.config.temperature}. Baseline: ${base.trials} runs (${base.k} per task), ` +
+$('setup').textContent = `${D.config.model} on the Gemini API free tier, temperature ${D.config.temperature ?? 'default (1.0)'}. Baseline: ${base.trials} runs (${base.k} per task), ` +
   `${base.model_calls} model calls, $${base.cost_usd.toFixed(2)} at paid list price. pass@1 ${base['pass@1'].toFixed(3)} ` +
   `(95% interval ${base.wilson95[0].toFixed(3)}-${base.wilson95[1].toFixed(3)}), pass^5 ${base['pass^5'].toFixed(3)}.`
 

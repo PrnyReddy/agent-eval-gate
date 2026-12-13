@@ -1,8 +1,9 @@
 {
   "model": "gemini/gemini-3.5-flash-lite",
-  "temperature": 0,
+  "temperature": null,
   "k": 5,
   "max_steps": 8,
   "judge_model": "gemini/gemini-3.5-flash",
-  "requests_per_minute": 14
+  "requests_per_minute": 14,
+  "judge_requests_per_minute": 9
 }
