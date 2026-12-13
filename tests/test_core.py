@@ -208,3 +208,13 @@ def test_summary_with_a_task_short_of_k_runs():
 
     s = summarize({"a": [True] * 5, "b": [True, False]}, 5)  # b lost 3 runs to API errors
     assert s["pass^5"] == 1.0 and s["tasks_with_5_runs"] == 1 and s["trials"] == 7
+
+
+def test_fisher_gate_tolerates_chance_failures_against_perfect_baseline():
+    from agent_eval_gate.stats import fisher_worse
+
+    assert fisher_worse(150, 150, 74, 75) == pytest.approx(1 / 3, abs=1e-3)
+    assert fisher_worse(150, 150, 73, 75) == pytest.approx(0.110, abs=1e-3)
+    assert fisher_worse(150, 150, 72, 75) == pytest.approx(0.036, abs=1e-3)
+    base = compare.baseline_from(summary(150, 150))
+    assert compare.gate(base, summary(73, 75))[0] == 0 and compare.gate(base, summary(72, 75))[0] == 1

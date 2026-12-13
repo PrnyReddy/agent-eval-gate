@@ -15,6 +15,13 @@ def wilson(passes, n, z=Z95):
     return max(0.0, mid - half), min(1.0, mid + half)
 
 
+def fisher_worse(base_pass, base_n, run_pass, run_n):
+    """One-sided Fisher exact p-value that the run fails more often than the baseline."""
+    fb, fr = base_n - base_pass, run_n - run_pass
+    f, n = fb + fr, base_n + run_n
+    return sum(comb(run_n, i) * comb(base_n, f - i) for i in range(fr, min(f, run_n) + 1)) / comb(n, f)
+
+
 def pass_at_k(c, n, k):
     """Chance that at least one of k trials passes, unbiased from c passes in n trials (Chen et al. 2021)."""
     return 1.0 - comb(n - c, k) / comb(n, k)
