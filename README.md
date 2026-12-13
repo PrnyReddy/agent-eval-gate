@@ -19,7 +19,7 @@ A CI gate for AI agents that checks what the agent did, not what it said:
 
 ```mermaid
 flowchart LR
-  T[15 tasks x 5 runs] --> A[agent: Gemini 3.5 Flash-Lite + 6 tools]
+  T[15 tasks x 5 runs] --> A[agent: Gemini 3.1 Flash-Lite + 6 tools]
   A --> S[(in-memory order store)]
   A --> O[OTel gen_ai spans]
   S --> E[end state vs gold]

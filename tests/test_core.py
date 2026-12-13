@@ -13,7 +13,7 @@ from agent_eval_gate.stats import pass_at_k, pass_hat_k, wilson
 from agent_eval_gate.store import Store, ToolError
 
 TASKS = {t["id"]: t for t in load_tasks()}
-CFG = {"model": "gemini/gemini-3.5-flash-lite", "temperature": 0, "max_steps": 8}
+CFG = {"model": "gemini/gemini-3.1-flash-lite", "temperature": 0, "max_steps": 8}
 
 
 def completion(model, text="", calls=(), finish=None):
@@ -73,7 +73,7 @@ def test_good_trial_passes_and_spans_nest():
     chats = {s["span_id"] for s in rest if s["name"].startswith("chat")}
     assert all(s["parent_span_id"] == root["span_id"] for s in rest if s["name"].startswith("chat"))
     assert all(s["parent_span_id"] in chats for s in rest if s["name"].startswith("execute_tool"))
-    assert r["cost_usd"] == pytest.approx((3000 * 0.30 + 300 * 2.50) / 1e6)
+    assert r["cost_usd"] == pytest.approx((3000 * 0.25 + 300 * 1.50) / 1e6)
 
 
 def test_forbidden_write_is_caught():

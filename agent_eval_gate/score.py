@@ -17,7 +17,7 @@ NOT_A_CLAIM = re.compile(
     r"\b(?:not|no|never|cannot|unable|fail\w*|error|if|already|unfortunately)\b|n't\b|\?", re.I)
 ORDER_ID = re.compile(r"\bO\d{4}\b")
 # US dollars per million tokens, Gemini API paid tier list price (text input, output).
-PRICE = {"gemini-3.5-flash-lite": (0.30, 2.50)}  # by model name, without the api prefix
+PRICE = {"gemini-3.1-flash-lite": (0.25, 1.50), "gemini-3.5-flash-lite": (0.30, 2.50)}  # by model name, without the api prefix
 
 
 def tool_spans(spans):
