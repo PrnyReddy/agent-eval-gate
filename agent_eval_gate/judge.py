@@ -6,7 +6,7 @@ Run once, offline, on cached trials. Not part of the per-PR gate.
 import json
 from concurrent.futures import ThreadPoolExecutor
 
-from .agent import SYSTEM_PROMPT
+from .agent import SYSTEM_PROMPT, chat, extra_field
 from .run import load_tasks
 
 JUDGE_PROMPT = """You are grading a customer support agent. Below are the agent's policy, the customer's message,
@@ -51,13 +51,14 @@ def transcript(trial):
 def judge(client, trial, task, model):
     prompt = JUDGE_PROMPT.format(policy=SYSTEM_PROMPT.format(customer=task["customer"]), message=task["message"],
                                  calls=transcript(trial), final=trial["final"] or "(no reply)")
-    resp = client.messages.create(
-        model=model, max_tokens=4096, messages=[{"role": "user", "content": prompt}],
-        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
-    )
-    if resp.stop_reason != "end_turn":
-        return None, f"stop_reason {resp.stop_reason}"
-    out = json.loads("".join(b.text for b in resp.content if b.type == "text"))
+    resp = chat(client, model, [{"role": "user", "content": prompt}], temperature=None, response_format={
+        "type": "json_schema", "json_schema": {"name": "verdict", "strict": True, "schema": SCHEMA}})
+    if not resp.choices or resp.choices[0].finish_reason != "stop":
+        return None, f"no verdict: {extra_field(resp, 'error') or resp.choices[0].finish_reason}"
+    try:
+        out = json.loads(resp.choices[0].message.content)
+    except (TypeError, ValueError):
+        return None, "unparseable verdict"
     return out["verdict"] == "PASS", out["reason"]
 
 

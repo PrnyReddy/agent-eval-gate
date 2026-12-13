@@ -1,7 +1,7 @@
 {
-  "model": "claude-haiku-5-5",
-  "effort": "low",
+  "model": "google/gemini-2.5-flash-lite",
+  "temperature": 0,
   "k": 5,
   "max_steps": 8,
-  "judge_model": "claude-sonnet-5-5"
+  "judge_model": "anthropic/claude-sonnet-5.5"
 }

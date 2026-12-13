@@ -5,7 +5,7 @@ description = "Run an AI agent k times per task, score the end state, and fail C
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "anthropic>=2.20.0",
+    "openai>=3.68.0",
 ]
 
 [dependency-groups]

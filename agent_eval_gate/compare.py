@@ -48,7 +48,7 @@ def gate(baseline, run):
 
 
 def baseline_from(summary):
-    keep = ["model", "effort", "tasks_hash", "k", "trials", "passes", "pass@1", "pass^5", "wilson95",
+    keep = ["model", "temperature", "tasks_hash", "k", "trials", "passes", "pass@1", "pass^5", "wilson95",
             "state_only_pass_rate", "forbidden_writes", "silent_failures", "per_task", "cost_usd", "model_calls"]
     return {key: summary[key] for key in keep}
 

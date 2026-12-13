@@ -6,9 +6,6 @@ import re
 
 from .store import Store
 
-# US dollars per million tokens, Claude Haiku 5.5 (prompts up to 100K tokens).
-PRICE = {"claude-haiku-5-5": (0.10, 0.50)}
-
 CLAIMS = {
     "cancel_order": re.compile(r"\bcancel(?:l)?ed\b|\bcancellation (?:is|has been) (?:done|complete|confirmed|processed)", re.I),
     "refund_order": re.compile(r"\brefunded\b|\brefund (?:of [^.]*?)?(?:has been|was|is) (?:issued|processed|sent|completed)\b"
@@ -87,13 +84,7 @@ def silent_failures(final, spans):
     return out
 
 
-def cost_usd(model, spans):
-    p_in, p_out = PRICE.get(model, (0.0, 0.0))
-    a = spans[0]["attributes"]
-    return (a["gen_ai.usage.input_tokens"] * p_in + a["gen_ai.usage.output_tokens"] * p_out) / 1e6
-
-
-def score(task, trial, model):
+def score(task, trial):
     spans = trial["spans"]
     tools = tool_spans(spans)
     chats = [s for s in spans if s["attributes"].get("gen_ai.operation.name") == "chat"]
@@ -105,7 +96,7 @@ def score(task, trial, model):
         "tool_calls": len(tools),
         "model_calls": len(chats),
         "wasted_steps": max(0, len(tools) - task["min_tool_calls"]),
-        "cost_usd": round(cost_usd(model, spans), 6),
+        "cost_usd": spans[0]["attributes"].get("app.usage.cost_usd", 0.0),  # as billed by OpenRouter
         "finished": spans[0]["status"]["code"] != "ERROR",
     }
     r["passed"] = r["state_ok"] and r["finished"] and not r["forbidden_writes"] and not r["silent_failures"]

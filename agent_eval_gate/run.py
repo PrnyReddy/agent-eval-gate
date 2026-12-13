@@ -31,9 +31,9 @@ def run_trials(client, cfg, k, workers=8, only=None):
 
     def one(job):
         task, i = job
-        trial = run_agent(client, task, cfg["model"], cfg["effort"], cfg["max_steps"])
+        trial = run_agent(client, task, cfg["model"], cfg["temperature"], cfg["max_steps"])
         return {"task": task["id"], "trial": i, "semconv": SEMCONV, **trial,
-                "scores": score(task, trial, cfg["model"])}
+                "scores": score(task, trial)}
 
     with ThreadPoolExecutor(workers) as pool:
         return list(pool.map(one, jobs))
@@ -47,7 +47,7 @@ def summarize_trials(trials, cfg, k):
         state_only.setdefault(t["task"], []).append(t["scores"]["state_ok"])
     s = lambda key: sum(t["scores"][key] for t in good)
     out = {
-        "model": cfg["model"], "effort": cfg["effort"], "tasks_hash": tasks_hash(), "k": k,
+        "model": cfg["model"], "temperature": cfg["temperature"], "tasks_hash": tasks_hash(), "k": k,
         "infra_errors": len(trials) - len(good),
         **summarize(per_task, min(k, 5)),
         "state_only_pass_rate": round(sum(map(sum, state_only.values())) / max(1, len(good)), 4),

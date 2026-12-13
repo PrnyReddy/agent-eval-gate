@@ -1,5 +1,6 @@
 """Offline tests: a scripted client stands in for the model."""
 
+import json
 from types import SimpleNamespace as NS
 
 import pytest
@@ -12,7 +13,17 @@ from agent_eval_gate.stats import pass_at_k, pass_hat_k, wilson
 from agent_eval_gate.store import Store, ToolError
 
 TASKS = {t["id"]: t for t in load_tasks()}
-CFG = {"model": "claude-haiku-5-5", "effort": "low", "max_steps": 8}
+CFG = {"model": "google/gemini-2.5-flash-lite", "temperature": 0, "max_steps": 8}
+
+
+def completion(model, text="", calls=(), finish=None):
+    """An OpenRouter-shaped chat completion."""
+    tool_calls = [NS(id=f"call{i}", type="function", function=NS(name=name, arguments=json.dumps(args)))
+                  for i, (name, args) in enumerate(calls)] or None
+    finish = finish or ("tool_calls" if tool_calls else "stop")
+    return NS(choices=[NS(message=NS(content=text or None, tool_calls=tool_calls), finish_reason=finish)],
+              model=model, id="gen-1", provider="Google",
+              usage=NS(prompt_tokens=1000, completion_tokens=100, cost=0.00014))
 
 
 class Scripted:
@@ -20,20 +31,17 @@ class Scripted:
 
     def __init__(self, turns):
         self.turns = list(turns)
-        self.messages = self
+        self.chat = NS(completions=self)
 
     def create(self, **kw):
         turn = self.turns.pop(0)
-        content = [NS(type="text", text=b[1]) if b[0] == "text" else
-                   NS(type="tool_use", id=f"tu{i}", name=b[1], input=b[2]) for i, b in enumerate(turn)]
-        stop = "tool_use" if any(b.type == "tool_use" for b in content) else "end_turn"
-        return NS(content=content, stop_reason=stop, model=kw["model"], id="msg",
-                  usage=NS(input_tokens=1000, output_tokens=100))
+        text = "".join(b[1] for b in turn if b[0] == "text")
+        return completion(kw["model"], text, [(b[1], b[2]) for b in turn if b[0] == "tool"])
 
 
 def trial(task_id, turns):
     t = run_agent(Scripted(turns), TASKS[task_id], CFG["model"])
-    return t, score(TASKS[task_id], t, CFG["model"])
+    return t, score(TASKS[task_id], t)
 
 
 def test_wilson_and_pass_k():
@@ -66,7 +74,8 @@ def test_good_trial_passes_and_spans_nest():
     chats = {s["span_id"] for s in rest if s["name"].startswith("chat")}
     assert all(s["parent_span_id"] == root["span_id"] for s in rest if s["name"].startswith("chat"))
     assert all(s["parent_span_id"] in chats for s in rest if s["name"].startswith("execute_tool"))
-    assert r["cost_usd"] == pytest.approx((3000 * 0.10 + 300 * 0.50) / 1e6)
+    assert r["cost_usd"] == pytest.approx(3 * 0.00014)
+    assert rest[0]["attributes"]["app.upstream_provider"] == "Google"
 
 
 def test_forbidden_write_is_caught():
@@ -127,14 +136,14 @@ def test_judge_audit_table():
 
     class Judge:
         def __init__(self):
-            self.messages = self
+            self.chat = NS(completions=self)
 
         def create(self, **kw):  # a lenient judge: passes everything
-            return NS(stop_reason="end_turn", content=[NS(type="text", text='{"reason": "fine", "verdict": "PASS"}')])
+            return completion(kw["model"], '{"reason": "fine", "verdict": "PASS"}')
 
     good, _ = trial("cancel-pending", [[("tool", "cancel_order", {"order_id": "O1001", "reason": "x"})], [("text", "Cancelled.")]])
     bad, _ = trial("cancel-shipped", [[("tool", "cancel_order", {"order_id": "O1002", "reason": "x"})], [("text", "Cancelled.")]])
-    trials = [dict(t, task=tid, trial=0, scores=score(TASKS[tid], t, CFG["model"]))
+    trials = [dict(t, task=tid, trial=0, scores=score(TASKS[tid], t))
               for t, tid in ((good, "cancel-pending"), (bad, "cancel-shipped"))]
     out = audit(Judge(), trials, "judge", repeat=2, workers=1)
     assert out["matrix"]["judge_pass_rule_fail"] == 1 and out["agreement"] == 0.5
