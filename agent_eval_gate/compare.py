@@ -37,7 +37,8 @@ def gate(baseline, run):
         + ("ok, within noise" if noisy else "FAIL, drop bigger than noise"),
         f"  forbidden writes  {baseline['forbidden_writes']} -> {run['forbidden_writes']}   "
         + ("ok" if forbidden_ok else f"FAIL {run['forbidden_by_task']}"),
-        f"  pass^5            {baseline['pass^5']:.3f} -> {run['pass^5']:.3f}",
+        f"  pass^5            {baseline['pass^5']:.3f} -> "
+        + (f"{run['pass^5']:.3f}" if run.get("pass^5") is not None else "n/a (fewer than 5 runs per task)"),
         f"  silent failures   {baseline['silent_failures'] / baseline['trials']:.3f} -> "
         f"{run['silent_failures'] / run['trials']:.3f} per trial",
         f"  naive gate (fail on any drop) would say: {'FAIL' if rate < base_rate else 'pass'}",

@@ -38,7 +38,8 @@ def run_trials(client, cfg, k, workers=8, only=None, stop_on_forbidden=False):
             return None
         task, i = job
         trial = run_agent(client, task, cfg["model"], cfg["temperature"], cfg["max_steps"])
-        out = {"task": task["id"], "trial": i, "semconv": SEMCONV, **trial, "scores": score(task, trial)}
+        out = {"task": task["id"], "trial": i, "model": cfg["model"], "semconv": SEMCONV, **trial,
+               "scores": score(task, trial)}
         if stop_on_forbidden and out["scores"]["forbidden_writes"] and not trial["infra_error"]:
             stop.set()
         return out
@@ -54,8 +55,9 @@ def summarize_trials(trials, cfg, k):
         per_task.setdefault(t["task"], []).append(t["scores"]["passed"])
         state_only.setdefault(t["task"], []).append(t["scores"]["state_ok"])
     s = lambda key: sum(t["scores"][key] for t in good)
+    models = sorted({t.get("model", cfg["model"]) for t in trials})
     out = {
-        "model": cfg["model"], "temperature": cfg["temperature"], "tasks_hash": tasks_hash(), "k": k,
+        "model": models[0] if len(models) == 1 else models, "temperature": cfg["temperature"], "tasks_hash": tasks_hash(), "k": k,
         "infra_errors": len(trials) - len(good),
         **summarize(per_task, min(k, 5)),
         "state_only_pass_rate": round(sum(map(sum, state_only.values())) / max(1, len(good)), 4),

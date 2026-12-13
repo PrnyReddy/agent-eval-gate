@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from . import compare
-from .run import ROOT, load_config, load_trials, run_trials, save, summarize_trials
+from .run import ROOT, load_config, load_tasks, load_trials, run_trials, save, summarize_trials
 
 
 def load_dotenv(path=Path(".env")):
@@ -29,7 +29,7 @@ def main(argv=None):
     r.add_argument("--tasks", nargs="*")
     r.add_argument("--workers", type=int, default=2, help="keep low on free tiers")
     r.add_argument("--stop-on-forbidden", action="store_true", help="stop early once a run makes a forbidden write")
-    mg = sub.add_parser("merge", help="join several runs of the same agent into one, e.g. for the baseline")
+    mg = sub.add_parser("merge", help="join runs of the same agent into one and re-score them from their spans")
     mg.add_argument("runs", nargs="+")
     mg.add_argument("--out", required=True)
     g = sub.add_parser("gate", help="compare a run with baseline.json")
@@ -38,6 +38,7 @@ def main(argv=None):
     a = sub.add_parser("audit", help="LLM judge against the state check, on cached trials")
     a.add_argument("runs", nargs="+")
     a.add_argument("--out", default="results/audit.json")
+    a.add_argument("--reuse", help="re-tabulate the judge verdicts in this audit file against re-scored runs")
     m = sub.add_parser("models", help="list the models a key can call, e.g. `models gemini`")
     m.add_argument("api", choices=["gemini", "openrouter"])
     rep = sub.add_parser("report", help="write docs/index.html")
@@ -68,11 +69,15 @@ def main(argv=None):
         return 0
 
     if args.cmd == "merge":
+        from .score import score
+
+        tasks = {t["id"]: t for t in load_tasks()}
         trials, seen = [], {}
         for d in args.runs:
             for t in load_trials(d):
                 if not t["infra_error"]:
                     t["trial"] = seen[t["task"]] = seen.get(t["task"], -1) + 1
+                    t["scores"] = score(tasks[t["task"]], t)  # current scorers, no model calls
                     trials.append(t)
         k = min(seen.values()) + 1
         save(trials, summarize_trials(trials, cfg, k), args.out)
@@ -97,7 +102,18 @@ def main(argv=None):
         agent.PACE = agent.Pace(cfg.get("judge_requests_per_minute"))
 
         trials = [dict(t, run=Path(d).name) for d in args.runs for t in load_trials(d)]
-        result = audit(make_client(cfg["judge_model"]), trials, cfg["judge_model"])
+        if args.reuse:
+            from .judge import tabulate
+
+            old = json.loads(Path(args.reuse).read_text())
+            # Match by trace id: merge renumbers trials, trace ids never change.
+            seen = {r["trace_id"]: (r["judge"], r["reason"]) for r in old["rows"]}
+            trials = [t for t in trials if t["spans"][0]["trace_id"] in seen]
+            result = tabulate(trials, [seen[t["spans"][0]["trace_id"]] for t in trials], [], old["judge_model"])
+            result["self_agreement"] = old["self_agreement"]
+            result["before_rule_fixes"] = {k: old[k] for k in ("matrix", "agreement", "judge_passed_despite")}
+        else:
+            result = audit(make_client(cfg["judge_model"]), trials, cfg["judge_model"])
         (ROOT / args.out).parent.mkdir(parents=True, exist_ok=True)
         (ROOT / args.out).write_text(json.dumps(result, indent=1) + "\n")
         print(json.dumps(result["matrix"], indent=1))

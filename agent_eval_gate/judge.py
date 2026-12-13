@@ -87,7 +87,8 @@ def tabulate(trials, verdicts, again, model):
             if hit:
                 by_failure[kind][0] += v  # judge said PASS anyway
                 by_failure[kind][1] += 1
-        rows.append({"run": t.get("run"), "task": t["task"], "trial": t["trial"], "rule": s["passed"],
+        rows.append({"run": t.get("run"), "task": t["task"], "trial": t["trial"], "trace_id": t["spans"][0]["trace_id"],
+                     "rule": s["passed"],
                      "judge": v, "reason": reason})
     graded = sum(m.values())
     same = [a[0] == b[0] for (a, b) in zip(verdicts, again) if a[0] is not None and b[0] is not None]
