@@ -6,14 +6,15 @@ from pathlib import Path
 
 from . import compare
 from .run import ROOT, load_tasks, load_trials
-from .stats import wilson
+from .stats import fisher_worse
 
 TEMPLATE = Path(__file__).with_name("report.html")
 PLACEHOLDER = "/*DATA*/null"
 
 
 def flake_rates(trials, k=5, reps=2000, seed=0):
-    """Resample k trials per task from an unchanged agent's trials and count how often each gate would fail it."""
+    """Draw k trials per task from an unchanged agent's trials, as a fake PR run, and compare them with the trials
+    not drawn, as the baseline. Every failure is a false alarm."""
     per_task = {}
     for t in trials:
         per_task.setdefault(t["task"], []).append(t["scores"]["passed"])
@@ -21,11 +22,15 @@ def flake_rates(trials, k=5, reps=2000, seed=0):
     rng = random.Random(seed)
     fails = {"any_drop": 0, "drop_over_0.05": 0, "noise_aware": 0}
     for _ in range(reps):
-        picks = [x for v in per_task.values() for x in rng.sample(v, k)]
-        rate = sum(picks) / len(picks)
-        fails["any_drop"] += rate < base
-        fails["drop_over_0.05"] += rate < base - 0.05
-        fails["noise_aware"] += base > wilson(sum(picks), len(picks))[1]
+        picks, rest = [], []
+        for v in per_task.values():
+            idx = set(rng.sample(range(len(v)), k))
+            picks += [x for i, x in enumerate(v) if i in idx]
+            rest += [x for i, x in enumerate(v) if i not in idx]
+        rate, rest_rate = sum(picks) / len(picks), sum(rest) / len(rest)
+        fails["any_drop"] += rate < rest_rate
+        fails["drop_over_0.05"] += rate < rest_rate - 0.05
+        fails["noise_aware"] += fisher_worse(sum(rest), len(rest), sum(picks), len(picks)) < 0.05
     return {"reps": reps, "k": k, "base_rate": round(base, 4), **{g: round(n / reps, 4) for g, n in fails.items()}}
 
 

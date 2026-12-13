@@ -51,7 +51,7 @@
 <body>
 <main>
   <h1>Did the agent get worse, or did it just roll the dice?</h1>
-  <p>A support agent with six tools runs each of 12 tasks several times. Every run is scored on the database it leaves behind, not on what it says. CI fails a pull request only on a drop bigger than run-to-run noise, or on any forbidden write.</p>
+  <p>A support agent with six tools runs each of 15 tasks several times. Every run is scored on the database it leaves behind, not on what it says. CI fails a pull request only on a drop bigger than run-to-run noise, or on any forbidden write.</p>
   <p class="soft" id="setup"></p>
   <noscript><p>This page needs JavaScript to draw its tables.</p></noscript>
 
@@ -141,7 +141,7 @@ if (D.flakes) {
   table($('flakes'), ['Gate rule', 'False alarms'], [
     [td('Fail on any drop in pass rate'), td(pct(f.any_drop))],
     [td('Fail on a drop over 0.05'), td(pct(f['drop_over_0.05']))],
-    [td('Fail only when the baseline is above the run\'s 95% Wilson interval (this repo)'), td(pct(f.noise_aware))],
+    [td('Fail only when a one-sided Fisher exact test gives p < 0.05 (this repo)'), td(pct(f.noise_aware))],
   ])
 }
 

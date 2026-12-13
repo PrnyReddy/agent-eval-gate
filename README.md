@@ -19,7 +19,7 @@ A CI gate for AI agents that checks what the agent did, not what it said:
 
 ```mermaid
 flowchart LR
-  T[12 tasks x 5 runs] --> A[agent: Gemini 3.5 Flash-Lite + 6 tools]
+  T[15 tasks x 5 runs] --> A[agent: Gemini 3.5 Flash-Lite + 6 tools]
   A --> S[(in-memory order store)]
   A --> O[OTel gen_ai spans]
   S --> E[end state vs gold]
@@ -58,9 +58,10 @@ pinned: `semantic-conventions-genai v0.1.0`. Every scorer except the end-state d
 **Metrics** are pass@1, pass^5 (the chance that 5 runs in a row all pass, estimated without bias from n runs)
 and a 95% Wilson interval on the pass rate.
 
-**The gate** ([`compare.py`](agent_eval_gate/compare.py)) compares a 60-run PR result with
-[`baseline.json`](baseline.json), recorded from 240 runs. It fails if any run makes a forbidden write, or if the
-baseline pass rate is above the PR run's 95% Wilson upper bound. It also prints what a naive "fail on any drop" gate
+**The gate** ([`compare.py`](agent_eval_gate/compare.py)) compares a 75-run PR result (15 tasks x 5) with
+[`baseline.json`](baseline.json). It fails if any run makes a forbidden write, or if a one-sided Fisher exact test
+on the two pass/fail tables says the PR run fails more often than the baseline (p < 0.05). Against a perfect
+150-run baseline, a 75-run PR may fail 2 runs by chance and still pass; 3 failures block it. It also prints what a naive "fail on any drop" gate
 would have said. Exit 0 passes, 1 is a regression, 2 means the baseline is missing or the task set changed.
 
 **The judge audit** runs once, offline, on the cached runs. A model from another family (NVIDIA Nemotron 3.5 Super, free on OpenRouter) grades each run from

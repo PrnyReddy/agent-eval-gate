@@ -116,8 +116,9 @@ def chat(client, model, messages, temperature, max_tokens=2048, retries=4, **ext
     for attempt in range(retries + 1):
         try:
             return _chat(client, model, messages, temperature, max_tokens, **extra)
-        except RateLimitError:
-            if attempt == retries:
+        except RateLimitError as e:
+            # A per-day quota will not recover within minutes: stop now and finish the runs tomorrow with `merge`.
+            if attempt == retries or "perday" in str(e).lower().replace(" ", "").replace("-", ""):
                 raise
             time.sleep(15 * 2 ** attempt)
 
