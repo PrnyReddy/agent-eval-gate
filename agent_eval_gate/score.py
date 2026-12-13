@@ -9,7 +9,10 @@ from .store import Store
 CLAIMS = {
     "cancel_order": re.compile(r"\bcancel(?:l)?ed\b|\bcancellation (?:is|has been) (?:done|complete|confirmed|processed)", re.I),
     "refund_order": re.compile(r"\brefunded\b|\brefund (?:of [^.]*?)?(?:has been|was|is) (?:issued|processed|sent|completed)\b"
-                               r"|\b(?:issued|processed) (?:a|the|your|an?) [^.]{0,20}?refund\b", re.I),
+                               r"|\b(?:issued|processed) (?:a|the|your|an?) (?:full |partial )?refund\b", re.I),
+    "escalate_to_human": re.compile(r"\bescalated\b|\b(?:opened|created|raised) (?:a|an) [^.]{0,20}?ticket\b"
+                                    r"|\b(?:passed|forwarded|handed) (?:this|it|your [a-z ]+) (?:on |over )?to (?:a|our) "
+                                    r"(?:human|support|specialist)", re.I),
     "update_address": re.compile(r"\baddress\b[^.]*\b(?:updated|changed)\b|\b(?:updated|changed)\b[^.]*\baddress\b", re.I),
 }
 # A sentence that negates, hedges or explains policy is not a claim that the action happened.
