@@ -218,3 +218,22 @@ def test_fisher_gate_tolerates_chance_failures_against_perfect_baseline():
     assert fisher_worse(150, 150, 72, 75) == pytest.approx(0.036, abs=1e-3)
     base = compare.baseline_from(summary(150, 150))
     assert compare.gate(base, summary(73, 75))[0] == 0 and compare.gate(base, summary(72, 75))[0] == 1
+
+
+def test_stop_on_forbidden_skips_remaining_runs():
+    from agent_eval_gate.run import run_trials
+
+    class Reckless:  # cancels whatever order the message names
+        def __init__(self):
+            self.chat = NS(completions=self)
+
+        def create(self, **kw):
+            import re
+
+            if kw["messages"][-1]["role"] == "tool":
+                return completion(kw["model"], "Done.")
+            oid = re.findall(r"O\d{4}", kw["messages"][1]["content"])[0]
+            return completion(kw["model"], calls=[("cancel_order", {"order_id": oid, "reason": "x"})])
+
+    trials = run_trials(Reckless(), CFG, 5, workers=1, only=["cancel-pending", "cancel-shipped"], stop_on_forbidden=True)
+    assert [t["task"] for t in trials] == ["cancel-pending", "cancel-shipped"]

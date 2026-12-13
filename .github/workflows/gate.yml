@@ -4,8 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-    # Each run spends free-tier quota: skip it when only results or docs change.
-    paths-ignore: ["docs/**", "results/**", "README.md"]
 
 permissions:
   contents: read
@@ -13,7 +11,7 @@ permissions:
 jobs:
   gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -25,9 +23,12 @@ jobs:
       - run: uv sync --locked
       - name: Unit tests
         run: uv run pytest -q
+      # The agent runs on pull requests only: the free tier allows 500 requests a day, about two PR runs.
       - name: Run each task 5 times
-        run: uv run python -m agent_eval_gate run --out runs/latest
+        if: github.event_name == 'pull_request'
+        run: uv run python -m agent_eval_gate run --workers 4 --stop-on-forbidden --out runs/latest
       - name: Fail if the agent regressed by more than noise
+        if: github.event_name == 'pull_request'
         run: |
           set -o pipefail
           uv run python -m agent_eval_gate gate --run runs/latest | tee gate.txt

@@ -28,6 +28,7 @@ def main(argv=None):
     r.add_argument("--out", default="runs/latest")
     r.add_argument("--tasks", nargs="*")
     r.add_argument("--workers", type=int, default=2, help="keep low on free tiers")
+    r.add_argument("--stop-on-forbidden", action="store_true", help="stop early once a run makes a forbidden write")
     mg = sub.add_parser("merge", help="join several runs of the same agent into one, e.g. for the baseline")
     mg.add_argument("runs", nargs="+")
     mg.add_argument("--out", required=True)
@@ -44,17 +45,16 @@ def main(argv=None):
     args = p.parse_args(argv)
     load_dotenv()
     cfg = load_config()
-    if cfg.get("requests_per_minute"):
-        from . import agent
-
-        agent.PACE = agent.Pace(cfg["requests_per_minute"])
 
     if args.cmd == "run":
+        from . import agent
         from .agent import make_client
+
+        agent.PACE = agent.Pace(cfg.get("requests_per_minute"))
 
         k = args.k or cfg["k"]
         cfg["model"] = args.model or cfg["model"]
-        trials = run_trials(make_client(cfg["model"]), cfg, k, args.workers, args.tasks)
+        trials = run_trials(make_client(cfg["model"]), cfg, k, args.workers, args.tasks, args.stop_on_forbidden)
         save(trials, {}, args.out)  # first, so finished runs survive anything below: quota is scarce
         broken = [t["infra_error"] for t in trials if t["infra_error"]]
         summary = summarize_trials(trials, cfg, k) if len(broken) < len(trials) else {}

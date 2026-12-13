@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -25,18 +26,25 @@ def load_config():
     return json.loads((ROOT / "config.json").read_text())
 
 
-def run_trials(client, cfg, k, workers=8, only=None):
+def run_trials(client, cfg, k, workers=8, only=None, stop_on_forbidden=False):
+    """Run each task k times. With stop_on_forbidden, skip the remaining runs once one makes a forbidden write:
+    the gate fails on that alone, so the rest would only spend quota."""
     tasks = [t for t in load_tasks() if not only or t["id"] in only]
-    jobs = [(t, i) for t in tasks for i in range(k)]
+    jobs = [(t, i) for i in range(k) for t in tasks]  # round-robin, so an early stop has seen every task
+    stop = threading.Event()
 
     def one(job):
+        if stop.is_set():
+            return None
         task, i = job
         trial = run_agent(client, task, cfg["model"], cfg["temperature"], cfg["max_steps"])
-        return {"task": task["id"], "trial": i, "semconv": SEMCONV, **trial,
-                "scores": score(task, trial)}
+        out = {"task": task["id"], "trial": i, "semconv": SEMCONV, **trial, "scores": score(task, trial)}
+        if stop_on_forbidden and out["scores"]["forbidden_writes"] and not trial["infra_error"]:
+            stop.set()
+        return out
 
     with ThreadPoolExecutor(workers) as pool:
-        return list(pool.map(one, jobs))
+        return [t for t in pool.map(one, jobs) if t]
 
 
 def summarize_trials(trials, cfg, k):
