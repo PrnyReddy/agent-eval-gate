@@ -74,7 +74,7 @@
   <div class="scroll" tabindex="0" role="region" aria-label="Failures the judge passed"><table id="despite"></table></div>
 
   <h2>Look at single runs</h2>
-  <p class="soft">Spans follow the OpenTelemetry GenAI conventions: invoke_agent, then one chat span per model call, then execute_tool for each tool call. Open a span to see its attributes.</p>
+  <p class="soft">Spans follow the OpenTelemetry GenAI conventions: invoke_agent, then one chat span per model call, then execute_tool for each tool call. Open a span to see its attributes. Durations are wall-clock: in runs recorded before the pacing fix, chat spans include time spent waiting for the free tier's 15-requests-a-minute limit.</p>
   <div class="controls">
     <label>Run<select id="run"></select></label>
     <label>Task<select id="task"></select></label>
@@ -162,6 +162,8 @@ if (D.audit) {
   const a = D.audit, m = a.matrix
   $('audit-note').textContent = `${a.judge_model} graded ${a.graded} cached runs from the transcript alone, with the policy in hand. ` +
     `It agreed with the deterministic checks on ${pct(a.agreement)} of them, and with itself on ${a.self_agreement.same} of ${a.self_agreement.of} repeats. ` +
+    (a.before_rule_fixes ? `Before two fixes to the rules, agreement was ${pct(a.before_rule_fixes.agreement)}: both disagreements were rule errors the judge got right ` +
+      `(a refund sentence the rules wrongly flagged, and an escalation the agent claimed but never made, which the rules did not check). ` : '') +
     `Shaded cells are disagreements.`
   table($('matrix'), ['', 'Rules: pass', 'Rules: fail'], [
     [el('th', 'Judge: pass'), td(String(m.judge_pass_rule_pass)), td(String(m.judge_pass_rule_fail), 'off')],
