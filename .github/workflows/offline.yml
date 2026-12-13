@@ -7,6 +7,9 @@ on:
       k:
         description: Trials per task for the baseline
         default: "20"
+      model:
+        description: Optional agent model, overriding config.json (e.g. gemini/gemini-3.5-flash-lite)
+        default: ""
       extra_run_id:
         description: Optional Actions run id whose "run" artifact joins the judge audit (e.g. a blocked PR)
         default: ""
@@ -28,6 +31,7 @@ jobs:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       GH_TOKEN: ${{ github.token }}
       K: ${{ inputs.k }}
+      MODEL: ${{ inputs.model }}
       EXTRA_RUN_ID: ${{ inputs.extra_run_id }}
       AUDIT: ${{ inputs.audit }}
     steps:
@@ -39,7 +43,7 @@ jobs:
       - name: Models the key can call
         run: uv run python -m agent_eval_gate models gemini | grep -i -E "flash|gemma" || true
       - name: Baseline trials
-        run: uv run python -m agent_eval_gate run --k "$K" --out results/baseline
+        run: uv run python -m agent_eval_gate run --k "$K" ${MODEL:+--model "$MODEL"} --out results/baseline
       - name: Fetch the extra run's trials
         if: inputs.extra_run_id != ''
         run: gh run download "$EXTRA_RUN_ID" -R "$GITHUB_REPOSITORY" -n run -D results/regressed

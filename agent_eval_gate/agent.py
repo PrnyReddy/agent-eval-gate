@@ -165,7 +165,7 @@ def run_agent(client, task, spec, temperature=0.0, max_steps=8):
         error = e
     root.data["attributes"].update({"gen_ai.usage.input_tokens": usage_in, "gen_ai.usage.output_tokens": usage_out})
     spans.insert(0, root.end(error=error))
-    infra = repr(error) if error and not isinstance(error, StepLimit) else None
+    infra = f"{error!r} {getattr(error, 'body', '') or ''}" if error and not isinstance(error, StepLimit) else None
     return {"spans": spans, "final": final_text, "state": store.state(), "infra_error": infra}
 
 

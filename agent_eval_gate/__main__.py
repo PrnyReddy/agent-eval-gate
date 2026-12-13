@@ -14,6 +14,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="run every task k times")
     r.add_argument("--k", type=int)
+    r.add_argument("--model", help="override config.json, e.g. gemini/gemini-3.5-flash-lite")
     r.add_argument("--out", default="runs/latest")
     r.add_argument("--tasks", nargs="*")
     r.add_argument("--workers", type=int, default=2, help="keep low on free tiers")
@@ -34,6 +35,7 @@ def main(argv=None):
         from .agent import make_client
 
         k = args.k or cfg["k"]
+        cfg["model"] = args.model or cfg["model"]
         trials = run_trials(make_client(cfg["model"]), cfg, k, args.workers, args.tasks)
         broken = [t["infra_error"] for t in trials if t["infra_error"]]
         if len(broken) > compare.MAX_INFRA_ERRORS * len(trials):
