@@ -31,12 +31,14 @@ def summarize(per_task, k):
     passes = sum(c for c, _ in tasks.values())
     n = sum(m for _, m in tasks.values())
     lo, hi = wilson(passes, n)
+    full = [(c, m) for c, m in tasks.values() if m >= k]  # pass@k and pass^k need at least k runs of a task
     return {
         "trials": n,
         "passes": passes,
         "pass@1": round(sum(c / m for c, m in tasks.values()) / len(tasks), 4),
-        f"pass@{k}": round(sum(pass_at_k(c, m, k) for c, m in tasks.values()) / len(tasks), 4),
-        f"pass^{k}": round(sum(pass_hat_k(c, m, k) for c, m in tasks.values()) / len(tasks), 4),
+        f"pass@{k}": round(sum(pass_at_k(c, m, k) for c, m in full) / len(full), 4) if full else None,
+        f"pass^{k}": round(sum(pass_hat_k(c, m, k) for c, m in full) / len(full), 4) if full else None,
+        f"tasks_with_{k}_runs": len(full),
         "wilson95": [round(lo, 4), round(hi, 4)],
         "per_task": {t: [c, m] for t, (c, m) in tasks.items()},
     }

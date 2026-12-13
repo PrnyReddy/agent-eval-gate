@@ -55,9 +55,10 @@ def main(argv=None):
         k = args.k or cfg["k"]
         cfg["model"] = args.model or cfg["model"]
         trials = run_trials(make_client(cfg["model"]), cfg, k, args.workers, args.tasks)
+        save(trials, {}, args.out)  # first, so finished runs survive anything below: quota is scarce
         broken = [t["infra_error"] for t in trials if t["infra_error"]]
         summary = summarize_trials(trials, cfg, k) if len(broken) < len(trials) else {}
-        save(trials, summary, args.out)  # keep finished runs even if others failed: quota is scarce
+        save(trials, summary, args.out)
         if len(broken) > compare.MAX_INFRA_ERRORS * len(trials):
             print(f"{len(broken)} of {len(trials)} runs failed on API errors, first: {broken[0][:500]}")
             return 2

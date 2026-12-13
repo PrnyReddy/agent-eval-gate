@@ -201,3 +201,10 @@ def test_paid_openrouter_models_are_refused(monkeypatch):
     assert split("openrouter/google/gemma-4-31b-it:free") == ("openrouter", "google/gemma-4-31b-it:free")
     with pytest.raises(ValueError):
         split("openrouter/anthropic/claude-sonnet-5.5")
+
+
+def test_summary_with_a_task_short_of_k_runs():
+    from agent_eval_gate.stats import summarize
+
+    s = summarize({"a": [True] * 5, "b": [True, False]}, 5)  # b lost 3 runs to API errors
+    assert s["pass^5"] == 1.0 and s["tasks_with_5_runs"] == 1 and s["trials"] == 7
