@@ -2,11 +2,21 @@
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 from . import compare
 from .run import ROOT, load_config, load_trials, run_trials, save, summarize_trials
+
+
+def load_dotenv(path=Path(".env")):
+    """Read KEY=VALUE lines from a local .env (gitignored) without overriding the real environment."""
+    if path.exists():
+        for line in path.read_text().splitlines():
+            key, sep, value = line.strip().partition("=")
+            if sep and not key.startswith("#"):
+                os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
 def main(argv=None):
@@ -29,6 +39,7 @@ def main(argv=None):
     rep = sub.add_parser("report", help="write docs/index.html")
     rep.add_argument("--runs", nargs="+", default=["results/baseline"])
     args = p.parse_args(argv)
+    load_dotenv()
     cfg = load_config()
 
     if args.cmd == "run":

@@ -13,7 +13,7 @@ from agent_eval_gate.stats import pass_at_k, pass_hat_k, wilson
 from agent_eval_gate.store import Store, ToolError
 
 TASKS = {t["id"]: t for t in load_tasks()}
-CFG = {"model": "gemini/gemini-2.5-flash-lite", "temperature": 0, "max_steps": 8}
+CFG = {"model": "gemini/gemini-3.5-flash-lite", "temperature": 0, "max_steps": 8}
 
 
 def completion(model, text="", calls=(), finish=None):
@@ -73,7 +73,7 @@ def test_good_trial_passes_and_spans_nest():
     chats = {s["span_id"] for s in rest if s["name"].startswith("chat")}
     assert all(s["parent_span_id"] == root["span_id"] for s in rest if s["name"].startswith("chat"))
     assert all(s["parent_span_id"] in chats for s in rest if s["name"].startswith("execute_tool"))
-    assert r["cost_usd"] == pytest.approx((3000 * 0.10 + 300 * 0.40) / 1e6)
+    assert r["cost_usd"] == pytest.approx((3000 * 0.30 + 300 * 2.50) / 1e6)
 
 
 def test_forbidden_write_is_caught():
@@ -158,3 +158,14 @@ def test_flake_rates_on_unchanged_agent():
     assert f["base_rate"] == 0.85
     assert f["any_drop"] > 0.3  # a naive gate fails the unchanged agent often
     assert f["noise_aware"] < 0.05
+
+
+def test_tool_call_echo_keeps_thought_signature():
+    from openai.types.chat import ChatCompletionMessageFunctionToolCall
+
+    from agent_eval_gate.agent import echo
+
+    call = ChatCompletionMessageFunctionToolCall.model_validate({
+        "id": "c1", "type": "function", "function": {"name": "get_order", "arguments": "{}"},
+        "extra_content": {"google": {"thought_signature": "sig"}}})
+    assert echo(call)["extra_content"] == {"google": {"thought_signature": "sig"}}

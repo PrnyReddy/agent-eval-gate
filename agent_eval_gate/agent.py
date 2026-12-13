@@ -99,6 +99,14 @@ def extra_field(obj, name):
     return value
 
 
+def echo(call):
+    """A tool call as it goes back to the model. model_dump keeps provider extras: Gemini 3 rejects a function
+    call without the thought_signature it sent in extra_content."""
+    if hasattr(call, "model_dump"):
+        return call.model_dump(exclude_none=True)
+    return {"id": call.id, "type": "function", "function": {"name": call.function.name, "arguments": call.function.arguments}}
+
+
 def run_agent(client, task, spec, temperature=0.0, max_steps=8):
     """Run one trial of a task. Returns spans, the final reply, the store's end state and any API error."""
     store = Store()
@@ -140,9 +148,7 @@ def run_agent(client, task, spec, temperature=0.0, max_steps=8):
             if not calls:
                 final_text = text
                 break
-            messages.append({"role": "assistant", "content": text, "tool_calls": [
-                {"id": c.id, "type": "function", "function": {"name": c.function.name, "arguments": c.function.arguments}}
-                for c in calls]})
+            messages.append({"role": "assistant", "content": text, "tool_calls": [echo(c) for c in calls]})
             for c in calls:
                 tool = Span(trace_id, span.id, f"execute_tool {c.function.name}", {
                     "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": c.function.name,
