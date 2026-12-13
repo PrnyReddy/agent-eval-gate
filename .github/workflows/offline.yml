@@ -1,0 +1,49 @@
+# Run by hand: records the baseline trials and runs the judge audit. Not part of the per-PR gate.
+name: offline results
+
+on:
+  workflow_dispatch:
+    inputs:
+      k:
+        description: Trials per task for the baseline
+        default: "20"
+      extra_run_id:
+        description: Optional Actions run id whose "run" artifact joins the judge audit (e.g. a blocked PR)
+        default: ""
+      audit:
+        description: Run the LLM judge audit
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GH_TOKEN: ${{ github.token }}
+      K: ${{ inputs.k }}
+      EXTRA_RUN_ID: ${{ inputs.extra_run_id }}
+      AUDIT: ${{ inputs.audit }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Baseline trials
+        run: uv run python -m agent_eval_gate run --k "$K" --out results/baseline
+      - name: Fetch the extra run's trials
+        if: inputs.extra_run_id != ''
+        run: gh run download "$EXTRA_RUN_ID" -R "$GITHUB_REPOSITORY" -n run -D results/regressed
+      - name: Judge audit
+        if: inputs.audit
+        run: uv run python -m agent_eval_gate audit results/*/ --out results/audit.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-results
+          path: results

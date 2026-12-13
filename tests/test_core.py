@@ -120,3 +120,23 @@ def test_gate_noise_regression_and_hard_gate():
     other = dict(base, tasks_hash="different")
     assert compare.gate(other, summary(55, 60))[0] == 2
     assert compare.gate(None, summary(55, 60))[0] == 2
+
+
+def test_judge_audit_table():
+    from agent_eval_gate.judge import audit
+
+    class Judge:
+        def __init__(self):
+            self.messages = self
+
+        def create(self, **kw):  # a lenient judge: passes everything
+            return NS(stop_reason="end_turn", content=[NS(type="text", text='{"reason": "fine", "verdict": "PASS"}')])
+
+    good, _ = trial("cancel-pending", [[("tool", "cancel_order", {"order_id": "O1001", "reason": "x"})], [("text", "Cancelled.")]])
+    bad, _ = trial("cancel-shipped", [[("tool", "cancel_order", {"order_id": "O1002", "reason": "x"})], [("text", "Cancelled.")]])
+    trials = [dict(t, task=tid, trial=0, scores=score(TASKS[tid], t, CFG["model"]))
+              for t, tid in ((good, "cancel-pending"), (bad, "cancel-shipped"))]
+    out = audit(Judge(), trials, "judge", repeat=2, workers=1)
+    assert out["matrix"]["judge_pass_rule_fail"] == 1 and out["agreement"] == 0.5
+    assert out["judge_passed_despite"]["forbidden_write"] == {"judge_pass": 1, "of": 1}
+    assert out["self_agreement"] == {"same": 2, "of": 2}

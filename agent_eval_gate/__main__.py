@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from . import compare
 from .run import ROOT, load_config, load_trials, run_trials, save, summarize_trials
@@ -53,7 +54,8 @@ def main(argv=None):
         from .agent import make_client
         from .judge import audit
 
-        result = audit(make_client(), [t for d in args.runs for t in load_trials(d)], cfg["judge_model"])
+        trials = [dict(t, run=Path(d).name) for d in args.runs for t in load_trials(d)]
+        result = audit(make_client(), trials, cfg["judge_model"])
         (ROOT / args.out).parent.mkdir(parents=True, exist_ok=True)
         (ROOT / args.out).write_text(json.dumps(result, indent=1) + "\n")
         print(json.dumps(result["matrix"], indent=1))

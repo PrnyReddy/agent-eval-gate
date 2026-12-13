@@ -1,0 +1,39 @@
+name: agent gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Unit tests
+        run: uv run pytest -q
+      - name: Run each task 5 times
+        run: uv run python -m agent_eval_gate run --out runs/latest
+      - name: Fail if the agent regressed by more than noise
+        run: |
+          set -o pipefail
+          uv run python -m agent_eval_gate gate --run runs/latest | tee gate.txt
+      - name: Write the gate result to the job summary
+        if: always()
+        run: '[ -f gate.txt ] && { echo "\`\`\`"; cat gate.txt; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY" || true'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: run
+          path: runs/latest
+          if-no-files-found: ignore
