@@ -85,8 +85,8 @@ def make_client(spec):
     from openai import OpenAI
 
     url, key_env, _ = APIS[split(spec)[0]]
-    # Free tiers allow few requests a minute: the SDK backs off and retries on 429.
-    return OpenAI(base_url=url, api_key=os.environ.get(key_env), max_retries=8)
+    # Rate-limit retries happen in chat(), through the pacer; the SDK only retries connection errors.
+    return OpenAI(base_url=url, api_key=os.environ.get(key_env), max_retries=1)
 
 
 class Pace:
@@ -108,7 +108,21 @@ class Pace:
 PACE = Pace()
 
 
-def chat(client, model, messages, temperature, max_tokens=2048, **extra):
+def chat(client, model, messages, temperature, max_tokens=2048, retries=4, **extra):
+    """One chat completion. A 429 waits 15, 30, 60, 120 s, then retries through the pacer, so retries do not
+    burn a free tier's per-minute quota."""
+    from openai import RateLimitError
+
+    for attempt in range(retries + 1):
+        try:
+            return _chat(client, model, messages, temperature, max_tokens, **extra)
+        except RateLimitError:
+            if attempt == retries:
+                raise
+            time.sleep(15 * 2 ** attempt)
+
+
+def _chat(client, model, messages, temperature, max_tokens, **extra):
     PACE.wait()
     if temperature is not None:
         extra["temperature"] = temperature
