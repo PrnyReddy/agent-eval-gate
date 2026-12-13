@@ -1,0 +1,7 @@
+{
+  "model": "claude-haiku-5-5",
+  "effort": "low",
+  "k": 5,
+  "max_steps": 8,
+  "judge_model": "claude-sonnet-5-5"
+}

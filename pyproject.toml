@@ -1,0 +1,16 @@
+[project]
+name = "agent-eval-gate"
+version = "0.1.0"
+description = "Run an AI agent k times per task, score the end state, and fail CI only on regressions bigger than noise"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=2.20.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
