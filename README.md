@@ -87,6 +87,8 @@ uv run python -m agent_eval_gate audit results/baseline results/regressed
 uv run python -m agent_eval_gate report --runs results/baseline results/regressed results/noise
 ```
 
-In CI, [`gate.yml`](.github/workflows/gate.yml) runs the tests and the gate on every pull request.
+In CI, [`gate.yml`](.github/workflows/gate.yml) runs the tests on every push, and the agent plus the gate on every
+pull request. The free tier allows 500 requests per model per day, about two PR runs, so pushes to `main` skip the
+agent, and a PR run stops as soon as one run makes a forbidden write: that alone fails the gate.
 [`offline.yml`](.github/workflows/offline.yml) is started by hand: it records the baseline runs and runs the judge
 audit.
