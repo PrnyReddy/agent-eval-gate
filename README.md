@@ -72,14 +72,14 @@ deterministic checks. It is not part of the per-PR gate, so it costs nothing per
 
 Needs [uv](https://docs.astral.sh/uv/) and a free [Gemini API key](https://aistudio.google.com/apikey) in `GEMINI_API_KEY` (environment or a local `.env`).
 The free tier allows 15 requests a minute, so runs are paced at 14 (`requests_per_minute` in `config.json`): one
-12 x 5 run takes about 15 minutes.
+15 x 5 run takes about 20 minutes.
 Models are named `<api>/<model>` in [`config.json`](config.json): `gemini/...` or `openrouter/...` (key in
 `OPENROUTER_API_KEY`), separately for the agent and the judge.
 
 ```bash
 uv sync
 uv run pytest                                        # offline, a scripted client stands in for the model
-uv run python -m agent_eval_gate run                 # 12 tasks x 5 runs
+uv run python -m agent_eval_gate run                 # 15 tasks x 5 runs
 uv run python -m agent_eval_gate gate                # compare with baseline.json
 uv run python -m agent_eval_gate merge runs/b1 runs/b2 runs/b3 runs/b4 --out results/baseline
 uv run python -m agent_eval_gate gate --run results/baseline --update  # 4 batches of 5 make the 240-run baseline
