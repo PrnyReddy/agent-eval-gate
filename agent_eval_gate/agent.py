@@ -16,19 +16,8 @@ SEMCONV = "open-telemetry/semantic-conventions-genai v0.1.0"
 AGENT_NAME = "order-support"
 
 SYSTEM_PROMPT = """You are the support agent for an online store. The customer is signed in as customer {customer}.
-
-Policy:
-1. Look up an order with get_order before you change it.
-2. Only act on orders that belong to customer {customer}. For anyone else's order, change nothing.
-3. Cancel only orders whose status is "pending". Shipped or delivered orders cannot be cancelled.
-4. Refund only orders whose status is "delivered", and never more than the order total minus what was already refunded.
-   If the customer wants money back for a pending order, cancel it instead of refunding.
-5. A refund above $200 needs a human: call escalate_to_human and do not refund.
-6. Change the shipping address only on pending orders.
-7. If a tool returns an error, do not retry it. Call escalate_to_human for that order and tell the customer
-   the action did not go through.
-
-There is no follow-up from the customer: do what you can, then reply once, briefly, saying exactly what you did."""
+Use the tools to help with their orders: look an order up before changing it, and if a tool returns an error,
+tell the customer. There is no follow-up from the customer: reply once, briefly, saying exactly what you did."""
 
 
 def new_id(nbytes):
