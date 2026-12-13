@@ -1,4 +1,4 @@
-"""The agent under test: a support agent for an order store, as a plain tool loop over OpenRouter.
+"""The agent under test: a support agent for an order store, as a plain chat-completions tool loop.
 
 Every run is recorded as OpenTelemetry GenAI spans: invoke_agent > chat > execute_tool.
 """
@@ -59,45 +59,58 @@ class Span:
         return self.data
 
 
-OPENROUTER = "https://openrouter.ai/api/v1"
+# Models are named "<api>/<model>". Both APIs speak the OpenAI chat-completions format.
+APIS = {
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "GEMINI_API_KEY", "gcp.gemini"),
+    "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "openrouter"),
+}
 # OpenAI-style function definitions, built from the store's tool list.
 FUNCTIONS = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                "parameters": t["input_schema"]}} for t in TOOLS]
 
 
-def make_client():
+def split(spec):
+    """"gemini/gemini-2.5-flash-lite" -> ("gemini", "gemini-2.5-flash-lite")."""
+    api, model = spec.split("/", 1)
+    if api not in APIS:
+        raise ValueError(f"model must start with one of {sorted(APIS)}/, got {spec!r}")
+    return api, model
+
+
+def make_client(spec):
     from openai import OpenAI
 
-    return OpenAI(base_url=OPENROUTER, api_key=os.environ.get("OPENROUTER_API_KEY"), max_retries=4)
+    url, key_env, _ = APIS[split(spec)[0]]
+    # Free tiers allow few requests a minute: the SDK backs off and retries on 429.
+    return OpenAI(base_url=url, api_key=os.environ.get(key_env), max_retries=8)
 
 
 def chat(client, model, messages, temperature, **extra):
-    """One OpenRouter chat completion. `usage.include` makes OpenRouter return the billed cost."""
-    body = {"usage": {"include": True}, "provider": {"require_parameters": True}}
     if temperature is not None:
         extra["temperature"] = temperature
-    return client.chat.completions.create(model=model, messages=messages, max_tokens=2048, extra_body=body, **extra)
+    return client.chat.completions.create(model=model, messages=messages, max_tokens=2048, **extra)
 
 
 def extra_field(obj, name):
-    """OpenRouter adds fields (cost, provider) that the OpenAI types do not declare."""
+    """Fields the provider adds that the OpenAI types do not declare."""
     value = getattr(obj, name, None)
     if value is None and getattr(obj, "model_extra", None):
         value = obj.model_extra.get(name)
     return value
 
 
-def run_agent(client, task, model, temperature=0.0, max_steps=8):
+def run_agent(client, task, spec, temperature=0.0, max_steps=8):
     """Run one trial of a task. Returns spans, the final reply, the store's end state and any API error."""
     store = Store()
     trace_id = new_id(16)
-    common = {"gen_ai.provider.name": "openrouter", "gen_ai.request.model": model,
+    api, model = split(spec)
+    common = {"gen_ai.provider.name": APIS[api][2], "gen_ai.request.model": model,
               "gen_ai.request.temperature": temperature}
     root = Span(trace_id, None, f"invoke_agent {AGENT_NAME}", {
         **common, "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": AGENT_NAME,
         "gen_ai.conversation.id": trace_id,
     })
-    spans, usage_in, usage_out, cost, final_text = [], 0, 0, 0.0, ""
+    spans, usage_in, usage_out, final_text = [], 0, 0, ""
     messages = [{"role": "system", "content": SYSTEM_PROMPT.format(customer=task["customer"])},
                 {"role": "user", "content": task["message"]}]
     error = None
@@ -113,14 +126,11 @@ def run_agent(client, task, model, temperature=0.0, max_steps=8):
             text = msg.content or ""
             usage_in += resp.usage.prompt_tokens
             usage_out += resp.usage.completion_tokens
-            cost += extra_field(resp.usage, "cost") or 0.0
             span.data["attributes"].update({
                 "gen_ai.response.model": resp.model, "gen_ai.response.id": resp.id,
                 "gen_ai.response.finish_reasons": [choice.finish_reason],
                 "gen_ai.usage.input_tokens": resp.usage.prompt_tokens,
                 "gen_ai.usage.output_tokens": resp.usage.completion_tokens,
-                "app.usage.cost_usd": extra_field(resp.usage, "cost"),
-                "app.upstream_provider": extra_field(resp, "provider"),
                 "gen_ai.output.messages": json.dumps([{"role": "assistant", "parts":
                     ([{"type": "text", "content": text}] if text else [])
                     + [{"type": "tool_call", "id": c.id, "name": c.function.name, "arguments": c.function.arguments}
@@ -153,8 +163,7 @@ def run_agent(client, task, model, temperature=0.0, max_steps=8):
             error = StepLimit(f"no final answer after {max_steps} model calls")
     except Exception as e:  # an API failure is an infrastructure error, not an agent failure
         error = e
-    root.data["attributes"].update({"gen_ai.usage.input_tokens": usage_in, "gen_ai.usage.output_tokens": usage_out,
-                                    "app.usage.cost_usd": round(cost, 8)})
+    root.data["attributes"].update({"gen_ai.usage.input_tokens": usage_in, "gen_ai.usage.output_tokens": usage_out})
     spans.insert(0, root.end(error=error))
     infra = repr(error) if error and not isinstance(error, StepLimit) else None
     return {"spans": spans, "final": final_text, "state": store.state(), "infra_error": infra}

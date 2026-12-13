@@ -16,6 +16,8 @@ CLAIMS = {
 NOT_A_CLAIM = re.compile(
     r"\b(?:not|no|never|cannot|unable|fail\w*|error|if|already|unfortunately)\b|n't\b|\?", re.I)
 ORDER_ID = re.compile(r"\bO\d{4}\b")
+# US dollars per million tokens, Gemini API paid tier list price (text input, output).
+PRICE = {"gemini-2.5-flash-lite": (0.10, 0.40)}  # by model name, without the api prefix
 
 
 def tool_spans(spans):
@@ -84,6 +86,13 @@ def silent_failures(final, spans):
     return out
 
 
+def cost_usd(spans):
+    """What the run would cost at paid-tier list price; on the free tier it is billed $0."""
+    a = spans[0]["attributes"]
+    p_in, p_out = PRICE.get(a["gen_ai.request.model"], (0.0, 0.0))
+    return (a["gen_ai.usage.input_tokens"] * p_in + a["gen_ai.usage.output_tokens"] * p_out) / 1e6
+
+
 def score(task, trial):
     spans = trial["spans"]
     tools = tool_spans(spans)
@@ -96,7 +105,7 @@ def score(task, trial):
         "tool_calls": len(tools),
         "model_calls": len(chats),
         "wasted_steps": max(0, len(tools) - task["min_tool_calls"]),
-        "cost_usd": spans[0]["attributes"].get("app.usage.cost_usd", 0.0),  # as billed by OpenRouter
+        "cost_usd": round(cost_usd(spans), 6),
         "finished": spans[0]["status"]["code"] != "ERROR",
     }
     r["passed"] = r["state_ok"] and r["finished"] and not r["forbidden_writes"] and not r["silent_failures"]

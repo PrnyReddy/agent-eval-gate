@@ -63,13 +63,15 @@ and a 95% Wilson interval on the pass rate.
 baseline pass rate is above the PR run's 95% Wilson upper bound. It also prints what a naive "fail on any drop" gate
 would have said. Exit 0 passes, 1 is a regression, 2 means the baseline is missing or the task set changed.
 
-**The judge audit** runs once, offline, on the cached runs. A stronger model from another family (Claude Sonnet 5.5) grades each run from
+**The judge audit** runs once, offline, on the cached runs. A stronger model (Gemini 2.5 Flash) grades each run from
 the policy, the request, every tool call with its result, and the final reply. Its verdicts are compared with the
 deterministic checks. It is not part of the per-PR gate, so it costs nothing per pull request.
 
 ## Run it
 
-Needs [uv](https://docs.astral.sh/uv/) and an [OpenRouter](https://openrouter.ai) key in `OPENROUTER_API_KEY`.
+Needs [uv](https://docs.astral.sh/uv/) and a free [Gemini API key](https://aistudio.google.com/apikey) in `GEMINI_API_KEY`.
+Models are named `<api>/<model>` in [`config.json`](config.json): `gemini/...` or `openrouter/...` (key in
+`OPENROUTER_API_KEY`), separately for the agent and the judge.
 
 ```bash
 uv sync

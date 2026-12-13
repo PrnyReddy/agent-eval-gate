@@ -16,7 +16,7 @@ def main(argv=None):
     r.add_argument("--k", type=int)
     r.add_argument("--out", default="runs/latest")
     r.add_argument("--tasks", nargs="*")
-    r.add_argument("--workers", type=int, default=8)
+    r.add_argument("--workers", type=int, default=2, help="keep low on free tiers")
     g = sub.add_parser("gate", help="compare a run with baseline.json")
     g.add_argument("--run", default="runs/latest")
     g.add_argument("--update", action="store_true", help="make this run the new baseline")
@@ -32,7 +32,7 @@ def main(argv=None):
         from .agent import make_client
 
         k = args.k or cfg["k"]
-        trials = run_trials(make_client(), cfg, k, args.workers, args.tasks)
+        trials = run_trials(make_client(cfg["model"]), cfg, k, args.workers, args.tasks)
         broken = [t["infra_error"] for t in trials if t["infra_error"]]
         if len(broken) > compare.MAX_INFRA_ERRORS * len(trials):
             print(f"{len(broken)} of {len(trials)} runs failed on API errors, first: {broken[0]}")
@@ -59,7 +59,7 @@ def main(argv=None):
         from .judge import audit
 
         trials = [dict(t, run=Path(d).name) for d in args.runs for t in load_trials(d)]
-        result = audit(make_client(), trials, cfg["judge_model"])
+        result = audit(make_client(cfg["judge_model"]), trials, cfg["judge_model"])
         (ROOT / args.out).parent.mkdir(parents=True, exist_ok=True)
         (ROOT / args.out).write_text(json.dumps(result, indent=1) + "\n")
         print(json.dumps(result["matrix"], indent=1))

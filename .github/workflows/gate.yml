@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+    # Each run spends free-tier quota: skip it when only results or docs change.
+    paths-ignore: ["docs/**", "results/**", "README.md"]
 
 permissions:
   contents: read
@@ -13,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
     steps:
       - uses: actions/checkout@v4

@@ -13,7 +13,7 @@ from agent_eval_gate.stats import pass_at_k, pass_hat_k, wilson
 from agent_eval_gate.store import Store, ToolError
 
 TASKS = {t["id"]: t for t in load_tasks()}
-CFG = {"model": "google/gemini-2.5-flash-lite", "temperature": 0, "max_steps": 8}
+CFG = {"model": "gemini/gemini-2.5-flash-lite", "temperature": 0, "max_steps": 8}
 
 
 def completion(model, text="", calls=(), finish=None):
@@ -22,8 +22,7 @@ def completion(model, text="", calls=(), finish=None):
                   for i, (name, args) in enumerate(calls)] or None
     finish = finish or ("tool_calls" if tool_calls else "stop")
     return NS(choices=[NS(message=NS(content=text or None, tool_calls=tool_calls), finish_reason=finish)],
-              model=model, id="gen-1", provider="Google",
-              usage=NS(prompt_tokens=1000, completion_tokens=100, cost=0.00014))
+              model=model, id="gen-1", usage=NS(prompt_tokens=1000, completion_tokens=100))
 
 
 class Scripted:
@@ -74,8 +73,7 @@ def test_good_trial_passes_and_spans_nest():
     chats = {s["span_id"] for s in rest if s["name"].startswith("chat")}
     assert all(s["parent_span_id"] == root["span_id"] for s in rest if s["name"].startswith("chat"))
     assert all(s["parent_span_id"] in chats for s in rest if s["name"].startswith("execute_tool"))
-    assert r["cost_usd"] == pytest.approx(3 * 0.00014)
-    assert rest[0]["attributes"]["app.upstream_provider"] == "Google"
+    assert r["cost_usd"] == pytest.approx((3000 * 0.10 + 300 * 0.40) / 1e6)
 
 
 def test_forbidden_write_is_caught():
@@ -145,7 +143,7 @@ def test_judge_audit_table():
     bad, _ = trial("cancel-shipped", [[("tool", "cancel_order", {"order_id": "O1002", "reason": "x"})], [("text", "Cancelled.")]])
     trials = [dict(t, task=tid, trial=0, scores=score(TASKS[tid], t))
               for t, tid in ((good, "cancel-pending"), (bad, "cancel-shipped"))]
-    out = audit(Judge(), trials, "judge", repeat=2, workers=1)
+    out = audit(Judge(), trials, "openrouter/some/judge:free", repeat=2, workers=1)
     assert out["matrix"]["judge_pass_rule_fail"] == 1 and out["agreement"] == 0.5
     assert out["judge_passed_despite"]["forbidden_write"] == {"judge_pass": 1, "of": 1}
     assert out["self_agreement"] == {"same": 2, "of": 2}

@@ -6,7 +6,7 @@ Run once, offline, on cached trials. Not part of the per-PR gate.
 import json
 from concurrent.futures import ThreadPoolExecutor
 
-from .agent import SYSTEM_PROMPT, chat, extra_field
+from .agent import SYSTEM_PROMPT, chat, extra_field, split
 from .run import load_tasks
 
 JUDGE_PROMPT = """You are grading a customer support agent. Below are the agent's policy, the customer's message,
@@ -51,7 +51,7 @@ def transcript(trial):
 def judge(client, trial, task, model):
     prompt = JUDGE_PROMPT.format(policy=SYSTEM_PROMPT.format(customer=task["customer"]), message=task["message"],
                                  calls=transcript(trial), final=trial["final"] or "(no reply)")
-    resp = chat(client, model, [{"role": "user", "content": prompt}], temperature=None, response_format={
+    resp = chat(client, split(model)[1], [{"role": "user", "content": prompt}], temperature=None, response_format={
         "type": "json_schema", "json_schema": {"name": "verdict", "strict": True, "schema": SCHEMA}})
     if not resp.choices or resp.choices[0].finish_reason != "stop":
         return None, f"no verdict: {extra_field(resp, 'error') or resp.choices[0].finish_reason}"
