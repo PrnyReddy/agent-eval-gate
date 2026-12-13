@@ -33,6 +33,10 @@ def main(argv=None):
 
         k = args.k or cfg["k"]
         trials = run_trials(make_client(), cfg, k, args.workers, args.tasks)
+        broken = [t["infra_error"] for t in trials if t["infra_error"]]
+        if len(broken) > compare.MAX_INFRA_ERRORS * len(trials):
+            print(f"{len(broken)} of {len(trials)} runs failed on API errors, first: {broken[0]}")
+            return 2
         summary = summarize_trials(trials, cfg, k)
         save(trials, summary, args.out)
         print(json.dumps({key: v for key, v in summary.items() if key != "per_task"}, indent=1))
