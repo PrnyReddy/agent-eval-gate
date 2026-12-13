@@ -28,6 +28,9 @@ def main(argv=None):
     r.add_argument("--out", default="runs/latest")
     r.add_argument("--tasks", nargs="*")
     r.add_argument("--workers", type=int, default=2, help="keep low on free tiers")
+    mg = sub.add_parser("merge", help="join several runs of the same agent into one, e.g. for the baseline")
+    mg.add_argument("runs", nargs="+")
+    mg.add_argument("--out", required=True)
     g = sub.add_parser("gate", help="compare a run with baseline.json")
     g.add_argument("--run", default="runs/latest")
     g.add_argument("--update", action="store_true", help="make this run the new baseline")
@@ -61,6 +64,18 @@ def main(argv=None):
         print(json.dumps({key: v for key, v in summary.items() if key != "per_task"}, indent=1))
         for task, (c, n) in summary["per_task"].items():
             print(f"  {task:18} {c}/{n}")
+        return 0
+
+    if args.cmd == "merge":
+        trials, seen = [], {}
+        for d in args.runs:
+            for t in load_trials(d):
+                if not t["infra_error"]:
+                    t["trial"] = seen[t["task"]] = seen.get(t["task"], -1) + 1
+                    trials.append(t)
+        k = min(seen.values()) + 1
+        save(trials, summarize_trials(trials, cfg, k), args.out)
+        print(f"{len(trials)} runs from {len(args.runs)} batches, at least {k} per task -> {args.out}")
         return 0
 
     if args.cmd == "gate":

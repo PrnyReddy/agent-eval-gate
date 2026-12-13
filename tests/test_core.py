@@ -180,3 +180,15 @@ def test_pace_spaces_requests():
     for _ in range(4):
         pace.wait()
     assert 0.29 < time.monotonic() - start < 0.5
+
+
+def test_merge_renumbers_and_drops_api_errors(tmp_path):
+    from agent_eval_gate.__main__ import main
+    from agent_eval_gate.run import load_trials, save
+
+    t, _ = trial("cancel-pending", [[("text", "No.")]])
+    row = dict(t, task="cancel-pending", trial=0, scores=score(TASKS["cancel-pending"], t))
+    save([row, dict(row, trial=1)], {}, tmp_path / "a")
+    save([row, dict(row, infra_error="429")], {}, tmp_path / "b")
+    assert main(["merge", str(tmp_path / "a"), str(tmp_path / "b"), "--out", str(tmp_path / "m")]) == 0
+    assert [x["trial"] for x in load_trials(tmp_path / "m")] == [0, 1, 2]
