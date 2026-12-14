@@ -1,0 +1,11 @@
+# mcp-gate policy for the order-support agent. Rules match tool names only: the gateway sees the request,
+# not the order it touches, so "cancel only pending orders" cannot be written here. That rule stays in the
+# system prompt, and only the eval checks it.
+default: deny              # a tool the server adds later never reaches the model
+tools:
+  get_order: allow
+  list_orders: allow
+  escalate_to_human: allow
+  cancel_order: allow      # the agent's main job: denying it would block every cancel task
+  refund_order: approve    # money leaves the business: held until a person runs `mcp-gate approve`
+  update_address: deny     # address changes go through the account page, not the agent
