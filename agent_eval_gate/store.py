@@ -119,8 +119,8 @@ class Store:
             raise ToolError(f"order {order_id} not found")
         return self.orders[order_id]
 
-    def call(self, name, args, span=None):
-        """Run a tool. Returns a JSON string, or raises ToolError. span (the execute_tool span) is unused here."""
+    def call(self, name, args):
+        """Run a tool. Returns a JSON string, or raises ToolError."""
         fault = FAULTS.get((name, args.get("order_id")))
         if fault:
             raise ToolError(fault)

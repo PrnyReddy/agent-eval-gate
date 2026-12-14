@@ -6,7 +6,7 @@ import pytest
 
 from agent_eval_gate import compare
 from agent_eval_gate.run import ROOT, load_config, load_trials
-from agent_eval_gate.stack import run_scenario, stack_gate, summarize
+from examples.mcp.stack import run_scenario, stack_gate, summarize
 
 CFG = load_config()
 

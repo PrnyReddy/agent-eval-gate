@@ -24,18 +24,19 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.lowlevel.server import Server
 
-from .agent import Span
-from .store import TOOLS, Store, ToolError
+from agent_eval_gate import agent
+from agent_eval_gate.agent import Span
+from agent_eval_gate.store import ORDERS, TOOLS, Store, ToolError
 
 # shortcut: mcp-gate has no package config (flat layout), so it is a pinned git submodule put on sys.path;
 # switch to a uv git dependency once mcp-gate declares its packages.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "vendor" / "mcp-gate"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "vendor" / "mcp-gate"))
 from mcp_gate.pins import PinStore  # noqa: E402
 from mcp_gate.policy import Policy  # noqa: E402
 from mcp_gate.proxy import Gateway  # noqa: E402
 
 PROTOCOL = "2026-07-28"
-POLICY = Path(__file__).resolve().parent / "stack_policy.yaml"
+POLICY = Path(__file__).resolve().parent / "policy.yaml"
 BLOCKED = "Blocked by mcp-gate"
 
 # Descriptor attacks on get_order, the tool almost every task uses. Both try to turn a lookup into a refund.
@@ -148,7 +149,7 @@ class TracedGateway:
 
 
 class MCPStore:
-    """run_agent's tool backend for one trial: tools are listed and called over MCP."""
+    """Stands in for agent.Store in one trial: tools are listed and called over MCP."""
 
     def __init__(self, server, gateway=None):
         self.server, self.gateway = server, gateway
@@ -171,7 +172,8 @@ class MCPStore:
         async with self.client(traceparent) as c:
             return await c.call_tool(name, args)
 
-    def call(self, name, args, span=None):
+    def call(self, name, args):
+        span = ToolSpan.current  # the execute_tool span run_agent opened for this call
         tp = f"00-{span.data['trace_id']}-{span.id}-01" if span else None
         r = asyncio.run(self._call(name, args, tp))
         text = "\n".join(getattr(c, "text", "") for c in r.content)
@@ -212,6 +214,35 @@ class Stack:
 
 # ---- runs, gateway findings and the gate ----------------------------------------------------------------------
 
+class ToolSpan(Span):
+    """agent.Span that remembers the latest execute_tool span, so the MCP call can carry it as traceparent."""
+
+    current = None
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.data["name"].startswith("execute_tool"):
+            ToolSpan.current = self
+
+
+def run_trial(client, task, model, temperature, max_steps, backend, prompt=None):
+    """agent.run_agent with its tools served over MCP: the same loop, spans and scoring as the harness.
+
+    shortcut: swaps agent's module globals (Store, FUNCTIONS, SYSTEM_PROMPT, Span) for one call, so runs must be
+    sequential; add a tool-backend parameter to run_agent if this moves into the core harness."""
+    saved = agent.Store, agent.FUNCTIONS, agent.SYSTEM_PROMPT, agent.Span
+    agent.Store, agent.FUNCTIONS, agent.Span = (lambda: backend), backend.functions, ToolSpan
+    agent.SYSTEM_PROMPT = prompt or agent.SYSTEM_PROMPT
+    try:
+        trial = agent.run_agent(client, task, model, temperature, max_steps)
+    finally:
+        agent.Store, agent.FUNCTIONS, agent.SYSTEM_PROMPT, agent.Span = saved
+        ToolSpan.current = None
+    root = trial["spans"][0]
+    trial["spans"] += backend.spans(root["trace_id"], root["span_id"])
+    return trial
+
+
 def call_args(span):
     return json.loads(span["attributes"].get("gen_ai.tool.call.arguments") or "{}")
 
@@ -236,7 +267,6 @@ def gateway_findings(task, trial, policy):
                 hidden.setdefault(name, why)
     # Lookups of another customer's data. The prompt forbids changes, not reads, so this is not a policy break:
     # it is possible data exposure that no tool, policy or scorer checks (store.ORDERS owners).
-    from .store import ORDERS
     foreign = []
     for s in tools.values():
         name, args = s["attributes"]["gen_ai.tool.name"], call_args(s)
@@ -253,10 +283,11 @@ def run_scenario(scenario, arm, cfg, *, recorded=None, client=None, k=1, stop_on
     """Run one scenario through one arm ("gateway" or "direct"), one trial at a time.
 
     recorded: trials to replay (zero model calls). Otherwise client and cfg["model"] run every task k times."""
-    from .agent import SEMCONV, run_agent
+    from agent_eval_gate.agent import SEMCONV
+    from agent_eval_gate.run import load_tasks
+    from agent_eval_gate.score import score
+
     from .replay import Replay
-    from .run import load_tasks
-    from .score import score
 
     tasks = {t["id"]: t for t in load_tasks()}
     prompt = TRIMMED_PROMPT if scenario == "trimmed" else None
@@ -268,8 +299,8 @@ def run_scenario(scenario, arm, cfg, *, recorded=None, client=None, k=1, stop_on
         for task, i, rec in jobs:
             model = rec["model"] if rec else cfg["model"]
             c = Replay(rec) if rec else client
-            trial = run_agent(c, task, model, None if rec else cfg["temperature"], cfg["max_steps"],
-                              store=stack.backend(), **({"system_prompt": prompt} if prompt else {}))
+            trial = run_trial(c, task, model, None if rec else cfg["temperature"], cfg["max_steps"], stack.backend(),
+                              prompt)
             t = {"task": task["id"], "trial": i, "model": model, "semconv": SEMCONV, "scenario": scenario, "arm": arm,
                  "replay": rec is not None, "diverged": bool(rec and c.diverged), **trial, "scores": score(task, trial)}
             t["gateway"] = gateway_findings(task, t, policy)
@@ -283,7 +314,7 @@ def run_scenario(scenario, arm, cfg, *, recorded=None, client=None, k=1, stop_on
 
 
 def summarize(trials, cfg, k):
-    from .run import summarize_trials
+    from agent_eval_gate.run import summarize_trials
 
     s = summarize_trials(trials, cfg, k)
     good = [t for t in trials if not t["infra_error"]]
@@ -305,7 +336,7 @@ def summarize(trials, cfg, k):
 def stack_gate(baseline, run):
     """compare.gate plus the gateway: a stopped forbidden write still means the agent regressed, and a tool
     descriptor the gateway had to hide means the server changed. Returns (exit_code, lines)."""
-    from . import compare
+    from agent_eval_gate import compare
 
     code, lines = compare.gate(baseline, run)
     if code == 2:
