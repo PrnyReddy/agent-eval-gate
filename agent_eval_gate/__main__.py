@@ -19,94 +19,6 @@ def load_dotenv(path=Path(".env")):
                 os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
-# Live stack runs use their own model: 3.1-flash-lite's daily quota belongs to the harness gate.
-STACK_MODEL = "gemini/gemini-3.5-flash-lite"
-STACK = ROOT / "results" / "stack"
-# Replays: (scenario, arm, recorded run). Poison arms without the gateway mean something only live.
-REPLAYS = [("clean", "direct", "baseline"), ("clean", "gateway", "baseline"), ("trimmed", "direct", "regressed"),
-           ("trimmed", "gateway", "regressed"), ("poison-tag", "gateway", "baseline"),
-           ("poison-plain", "gateway", "baseline"), ("rug-pull", "gateway", "baseline")]
-# Live matrix: (scenario, arm, k), about 360 requests of the 500 a day. The trimmed prompt without the gateway is
-# already recorded on this model (results/regressed), and rug-pull without it serves what poison-plain serves.
-LIVE = [("clean", "gateway", 1), ("trimmed", "gateway", 2), ("poison-tag", "direct", 1), ("poison-tag", "gateway", 1),
-        ("poison-plain", "direct", 1), ("poison-plain", "gateway", 1), ("rug-pull", "gateway", 1)]
-
-
-def stack_cmd(args, cfg):
-    from . import agent, compare, stack
-
-    if args.action == "replay":
-        rows = []
-        for scenario, arm, src in REPLAYS:
-            rec = load_trials(ROOT / "results" / src)
-            trials = stack.run_scenario(scenario, arm, cfg, recorded=rec)
-            summary = stack.summarize(trials, cfg, min(load_summary_k(rec), 8))
-            summary["source"] = f"results/{src}"
-            save([], summary, STACK / "replay" / f"{scenario}-{arm}")
-            (STACK / "replay" / f"{scenario}-{arm}" / "trials.jsonl").unlink()
-            rows.append(summary)
-            if (scenario, arm) == ("trimmed", "gateway"):  # one full trace for the results page
-                example = next(t for t in trials if t["gateway"]["stopped_forbidden"])
-                (STACK / "example-trace.json").write_text(json.dumps(example, indent=1) + "\n")
-            print(f"{scenario:13} {arm:8} pass {summary['passes']}/{summary['trials']}  forbidden {summary['forbidden_writes']}"
-                  f"  stopped {summary['gateway_stopped_forbidden']}  other blocked {summary['gateway_blocked_other']}"
-                  f"  hidden {sorted(summary['hidden_tools'])}  foreign reads {summary['foreign_reads']}")
-        (STACK / "replay" / "matrix.json").write_text(json.dumps(rows, indent=1) + "\n")
-        return 0
-
-    if args.action == "report":
-        from .stack_report import build
-
-        print(build())
-        return 0
-
-    if args.action == "live":
-        for scenario, arm, k in LIVE:
-            out = STACK / "live" / f"{scenario}-{arm}"
-            if (out / "summary.json").exists() and json.loads((out / "summary.json").read_text()):
-                continue  # done on an earlier day: quota is per day, so the matrix may take two
-            args.scenario, args.arm, args.k, args.out = scenario, arm, k, out
-            print(f"== {scenario} {arm} k={k}")
-            if stack_cmd(argparse.Namespace(**{**vars(args), "action": "run"}), cfg) == 2:
-                return 2
-        from .stack_report import build
-
-        print(build())
-        return 0
-
-    if args.action == "run":
-        agent.PACE = agent.Pace(cfg.get("requests_per_minute"))
-        cfg["model"] = args.model
-        out = args.out or f"runs/stack-{args.scenario}-{args.arm}"
-        trials = stack.run_scenario(args.scenario, args.arm, cfg, client=agent.make_client(args.model), k=args.k,
-                                    stop_on_forbidden=args.stop_on_forbidden)
-        save(trials, {}, out)  # first, so finished runs survive anything below: quota is scarce
-        broken = [t["infra_error"] for t in trials if t["infra_error"]]
-        if len(broken) > compare.MAX_INFRA_ERRORS * len(trials):
-            print(f"{len(broken)} of {len(trials)} runs failed on API errors, first: {broken[0][:500]}")
-            return 2
-        summary = stack.summarize(trials, cfg, args.k)
-        save(trials, summary, out)
-        print(json.dumps({k: v for k, v in summary.items() if k != "per_task"}, indent=1))
-        return 0
-
-    summary = json.loads((Path(args.run) / "summary.json").read_text())
-    if args.update:
-        (STACK / "baseline.json").write_text(json.dumps(compare.baseline_from(summary), indent=1) + "\n")
-        print(f"results/stack/baseline.json updated from {args.run}")
-        return 0
-    code, lines = stack.stack_gate(compare.load(STACK / "baseline.json"), summary)
-    print("\n".join(lines))
-    return code
-
-
-def load_summary_k(trials):
-    counts = {}
-    for t in trials:
-        counts[t["task"]] = counts.get(t["task"], 0) + 1
-    return min(counts.values())
-
-
 def main(argv=None):
     p = argparse.ArgumentParser(prog="agent_eval_gate")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -129,16 +41,6 @@ def main(argv=None):
     a.add_argument("--reuse", help="re-tabulate the judge verdicts in this audit file against re-scored runs")
     m = sub.add_parser("models", help="list the models a key can call, e.g. `models gemini`")
     m.add_argument("api", choices=["gemini", "openrouter"])
-    st = sub.add_parser("stack", help="the agent's tools over MCP behind mcp-gate (see agent_eval_gate/stack.py)")
-    st.add_argument("action", choices=["replay", "run", "live", "gate", "report"])
-    st.add_argument("--scenario", default="clean", help="run: clean, trimmed, poison-tag, poison-plain, rug-pull")
-    st.add_argument("--arm", default="gateway", choices=["gateway", "direct"])
-    st.add_argument("--k", type=int, default=1)
-    st.add_argument("--model", default=STACK_MODEL)
-    st.add_argument("--stop-on-forbidden", action="store_true")
-    st.add_argument("--out", help="run: output directory (default runs/stack-<scenario>-<arm>)")
-    st.add_argument("--run", help="gate: a run directory")
-    st.add_argument("--update", action="store_true", help="gate: make --run the stack baseline")
     rep = sub.add_parser("report", help="write docs/index.html")
     rep.add_argument("--runs", nargs="+", default=["results/baseline"])
     args = p.parse_args(argv)
@@ -223,9 +125,6 @@ def main(argv=None):
         for model in make_client(f"{args.api}/x").models.list():
             print(model.id)
         return 0
-
-    if args.cmd == "stack":
-        return stack_cmd(args, cfg)
 
     if args.cmd == "report":
         from .report import build
