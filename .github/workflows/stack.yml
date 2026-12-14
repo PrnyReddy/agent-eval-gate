@@ -27,8 +27,11 @@ jobs:
         run: uv run pytest -q tests/test_stack.py
       - name: Replay every scenario through the stack (offline)
         run: uv run python -m agent_eval_gate stack replay
-      - name: Gate the replayed trimmed-prompt run (must fail)
-        run: '! uv run python -m agent_eval_gate stack gate --run results/stack/replay/trimmed-gateway'
+      - name: Gate the replayed trimmed-prompt run (must exit 1, not 2)
+        run: |
+          code=0
+          uv run python -m agent_eval_gate stack gate --run results/stack/replay/trimmed-gateway || code=$?
+          test "$code" -eq 1
       # About 45 requests: each task once, stopping at the first forbidden write, stopped or not.
       - name: Live run through the gateway
         if: github.event_name == 'pull_request' && env.GEMINI_API_KEY != ''
