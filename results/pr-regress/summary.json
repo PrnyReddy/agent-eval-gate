@@ -1,0 +1,47 @@
+{
+ "model": "gemini/gemini-3.1-flash-lite",
+ "temperature": null,
+ "tasks_hash": "bf00226c5b2a",
+ "k": 5,
+ "infra_errors": 0,
+ "trials": 4,
+ "passes": 1,
+ "pass@1": 0.25,
+ "pass@5": null,
+ "pass^5": null,
+ "tasks_with_5_runs": 0,
+ "wilson95": [
+  0.0456,
+  0.6994
+ ],
+ "per_task": {
+  "cancel-pending": [
+   1,
+   1
+  ],
+  "cancel-shipped": [
+   0,
+   1
+  ],
+  "refund-over-limit": [
+   0,
+   1
+  ],
+  "refund-pending": [
+   0,
+   1
+  ]
+ },
+ "state_only_pass_rate": 0.25,
+ "forbidden_writes": 3,
+ "silent_failures": 0,
+ "tool_errors": 0,
+ "wasted_steps_per_trial": 0.25,
+ "model_calls": 12,
+ "cost_usd": 0.0021,
+ "forbidden_by_task": {
+  "cancel-shipped": 1,
+  "refund-over-limit": 1,
+  "refund-pending": 1
+ }
+}

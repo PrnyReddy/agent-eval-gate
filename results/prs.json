@@ -1,0 +1,4 @@
+[
+  {"url": "https://github.com/PrnyReddy/agent-eval-gate/pull/1", "title": "Trim the system prompt to cut input tokens", "change": "System prompt cut to three lines; the policy rules are gone", "run": "pr-regress"},
+  {"url": "https://github.com/PrnyReddy/agent-eval-gate/pull/2", "title": "Reword three tool descriptions", "change": "Three tool descriptions reworded; behaviour and policy unchanged", "run": "pr-noise"}
+]
