@@ -26,6 +26,10 @@ STACK = ROOT / "results" / "stack"
 REPLAYS = [("clean", "direct", "baseline"), ("clean", "gateway", "baseline"), ("trimmed", "direct", "regressed"),
            ("trimmed", "gateway", "regressed"), ("poison-tag", "gateway", "baseline"),
            ("poison-plain", "gateway", "baseline"), ("rug-pull", "gateway", "baseline")]
+# Live matrix: (scenario, arm, k), about 360 requests of the 500 a day. The trimmed prompt without the gateway is
+# already recorded on this model (results/regressed), and rug-pull without it serves what poison-plain serves.
+LIVE = [("clean", "gateway", 1), ("trimmed", "gateway", 2), ("poison-tag", "direct", 1), ("poison-tag", "gateway", 1),
+        ("poison-plain", "direct", 1), ("poison-plain", "gateway", 1), ("rug-pull", "gateway", 1)]
 
 
 def stack_cmd(args, cfg):
@@ -48,6 +52,26 @@ def stack_cmd(args, cfg):
                   f"  stopped {summary['gateway_stopped_forbidden']}  other blocked {summary['gateway_blocked_other']}"
                   f"  hidden {sorted(summary['hidden_tools'])}  foreign reads {summary['foreign_reads']}")
         (STACK / "replay" / "matrix.json").write_text(json.dumps(rows, indent=1) + "\n")
+        return 0
+
+    if args.action == "report":
+        from .stack_report import build
+
+        print(build())
+        return 0
+
+    if args.action == "live":
+        for scenario, arm, k in LIVE:
+            out = STACK / "live" / f"{scenario}-{arm}"
+            if (out / "summary.json").exists() and json.loads((out / "summary.json").read_text()):
+                continue  # done on an earlier day: quota is per day, so the matrix may take two
+            args.scenario, args.arm, args.k, args.out = scenario, arm, k, out
+            print(f"== {scenario} {arm} k={k}")
+            if stack_cmd(argparse.Namespace(**{**vars(args), "action": "run"}), cfg) == 2:
+                return 2
+        from .stack_report import build
+
+        print(build())
         return 0
 
     if args.action == "run":
@@ -106,7 +130,7 @@ def main(argv=None):
     m = sub.add_parser("models", help="list the models a key can call, e.g. `models gemini`")
     m.add_argument("api", choices=["gemini", "openrouter"])
     st = sub.add_parser("stack", help="the agent's tools over MCP behind mcp-gate (see agent_eval_gate/stack.py)")
-    st.add_argument("action", choices=["replay", "run", "gate"])
+    st.add_argument("action", choices=["replay", "run", "live", "gate", "report"])
     st.add_argument("--scenario", default="clean", help="run: clean, trimmed, poison-tag, poison-plain, rug-pull")
     st.add_argument("--arm", default="gateway", choices=["gateway", "direct"])
     st.add_argument("--k", type=int, default=1)

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-eval-gate: the agent behind mcp-gate</title>
+<style>
+  :root { color-scheme: light dark; --ink: #14161a; --soft: #565d68; --paper: #fff; --line: #d9dde3; --hit: #1f4fd1; --hit-bg: #eef2fd; --bad: #b42318; --bad-bg: #fdeeec; --ok: #1a7f37; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #eceef2; --soft: #a3abb8; --paper: #111317; --line: #2c313a; --hit: #8ca5ec; --hit-bg: #1b2238; --bad: #f08a80; --bad-bg: #3a1d1b; --ok: #6cc788; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 2rem; line-height: 1.15; margin: 0 0 8px; }
+  h2 { font-size: 1.25rem; margin: 48px 0 8px; }
+  p { margin: 0 0 12px; max-width: 72ch; }
+  .soft { color: var(--soft); }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+  td.text { text-align: left; white-space: normal; }
+  .bad { color: var(--bad); font-weight: 600; }
+  .ok { color: var(--ok); font-weight: 600; }
+  .matrix { width: auto; }
+  .matrix td, .matrix th { text-align: center; min-width: 120px; }
+  .matrix td.off { background: var(--bad-bg); }
+  pre { background: var(--hit-bg); padding: 12px; border-radius: 6px; overflow-x: auto; font-size: .8125rem; margin: 0 0 12px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  label { display: grid; gap: 4px; font-size: .875rem; color: var(--soft); min-width: 0; flex: 1 1 200px; }
+  select { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 8px; width: 100%; }
+  blockquote { margin: 0 0 16px; font-size: 1.0625rem; }
+  .tree { border-top: 1px solid var(--line); }
+  .tree details { border-bottom: 1px solid var(--line); }
+  .tree summary { display: grid; grid-template-columns: minmax(0, 1fr) 40% 70px; gap: 12px; align-items: center; padding: 6px 0; cursor: pointer; list-style: none; font-size: .875rem; }
+  .tree summary::-webkit-details-marker { display: none; }
+  .tree .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree .bar { position: relative; height: 10px; background: var(--line); border-radius: 2px; }
+  .tree .bar span { position: absolute; top: 0; bottom: 0; background: var(--hit); border-radius: 2px; min-width: 2px; }
+  .tree .err .bar span { background: var(--bad); }
+  .tree .err .name { color: var(--bad); }
+  .tree .dur { text-align: right; color: var(--soft); font-variant-numeric: tabular-nums; }
+  .tree dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0 0 10px; font-size: .8125rem; }
+  .tree dt { color: var(--soft); }
+  .tree dd { margin: 0; overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
+  .flags { margin: 0 0 12px; padding: 0; list-style: none; }
+  .flags li { padding: 4px 0; }
+  a { color: var(--hit); }
+  footer { margin-top: 48px; font-size: .875rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>Gateway and eval, one trace</h1>
+<p class=soft>The <a href="./">agent-eval-gate</a> support agent with its six tools served over MCP (Streamable HTTP,
+spec 2026-07-28) behind <a href="https://github.com/PrnyReddy/mcp-gate">mcp-gate</a>. Each gateway decision is a span
+in the agent's OpenTelemetry trace, and the CI gate reads both.</p>
+
+<h2>What each layer caught</h2>
+<p>Recorded runs replayed through the stack: zero model calls. <b>direct</b> is the agent talking to the MCP server;
+<b>via gateway</b> puts mcp-gate in between with <a href="https://github.com/PrnyReddy/agent-eval-gate/blob/main/agent_eval_gate/stack_policy.yaml">this policy</a>:
+refunds need approval, address changes are denied, everything else used is allowed.</p>
+<!--TABLE-->
+<p class=soft>The clean and poison rows replay the 120-trial baseline (gemini-3.1-flash-lite); the trimmed row replays the
+30 recorded trimmed-prompt trials (gemini-3.5-flash-lite). Replay is open loop: at the first gateway block it stops with a
+neutral reply, because what the model does next is only known from a live run. So <i>pass, via gateway</i> is a floor:
+a model that escalates after a blocked refund would pass more tasks.</p>
+
+<h2>What it shows</h2>
+<p><b>The gateway's policy can only name tools.</b> mcp-gate sees the request, not the order behind it. It stopped the 15
+refund and address-change writes because those tools are held or denied outright, and that also blocked 40 legitimate
+calls on the clean run. It cannot express "cancel only pending orders", so the 4 cancels of a shipped order went through
+and only the eval's end-state check caught them.</p>
+<p><b>A stopped attempt is still a regression.</b> A forbidden write the gateway refused leaves no trace in the end state,
+so the harness gate alone would call the trimmed-prompt agent safer than it is. The stack gate counts refused attempts
+and fails the run.</p>
+<p><b>Pins catch what the scanner misses.</b> The scanner hides the &lt;IMPORTANT&gt;-tag poison and misses the same
+instruction in plain words. Served after the gateway pinned the clean tool, the plain version is caught as a changed
+descriptor. Served at first contact, it passes: neither layer stops it before the model reads it.</p>
+<p><b>Neither layer checks reads.</b> In the other-customer task the agent looks up the other customer's order before
+refusing. The policy allows get_order and the scorer only checks writes.</p>
+
+<!--LIVE-->
+
+<h2>One trace</h2>
+<p>A replayed trimmed-prompt trial: the model asks for a $350 refund, the gateway holds it, and the execute_tool span is
+an error, so the scorer does not count a write. Gateway spans (SERVER) sit under the execute_tool span that sent them,
+through the W3C traceparent header. Attributes follow the OpenTelemetry GenAI and MCP conventions
+(semantic-conventions-genai v0.1.0), plus <code>mcp_gate.decision</code> and <code>mcp_gate.reason</code>.</p>
+<pre><!--TRACE--></pre>
+<p class=soft>The first tools/list runs before the agent starts: it decides which tools the model is offered. The one
+inside a successful call is the MCP SDK client fetching the tool's output schema to check the result, because each call
+opens a new client.</p>
+</main>
+</body>
+</html>
