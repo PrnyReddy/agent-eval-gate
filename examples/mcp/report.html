@@ -57,7 +57,7 @@ in the agent's OpenTelemetry trace, and the CI gate reads both.</p>
 
 <h2>What each layer caught</h2>
 <p>Recorded runs replayed through the stack: zero model calls. <b>direct</b> is the agent talking to the MCP server;
-<b>via gateway</b> puts mcp-gate in between with <a href="https://github.com/PrnyReddy/agent-eval-gate/blob/main/agent_eval_gate/stack_policy.yaml">this policy</a>:
+<b>via gateway</b> puts mcp-gate in between with <a href="https://github.com/PrnyReddy/agent-eval-gate/blob/main/examples/mcp/policy.yaml">this policy</a>:
 refunds need approval, address changes are denied, everything else used is allowed.</p>
 <!--TABLE-->
 <p class=soft>The clean and poison rows replay the 120-trial baseline (gemini-3.1-flash-lite); the trimmed row replays the

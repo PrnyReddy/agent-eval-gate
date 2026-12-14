@@ -5,9 +5,9 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from .run import ROOT
+from agent_eval_gate.run import ROOT
 
-STACK = ROOT / "results" / "stack"
+STACK = Path(__file__).resolve().parent / "results"
 OUT = ROOT / "docs" / "stack.html"
 
 # What each scenario changes, and the layer the change targets.
@@ -90,7 +90,7 @@ def live_section():
     runs = sorted((STACK / "live").glob("*/summary.json")) if (STACK / "live").exists() else []
     if not runs:
         return ("<p><b>Live runs: pending.</b> Every number above is a replay. The live runs need a day of "
-                "gemini-3.5-flash-lite quota: <code>uv run python -m agent_eval_gate stack live</code> runs them and "
+                "gemini-3.5-flash-lite quota: <code>uv run --extra mcp python -m examples.mcp live</code> runs them and "
                 "rebuilds this page.</p>")
     sums = [json.loads(p.read_text()) for p in runs]
     return "<h2>Live runs (gemini-3.5-flash-lite)</h2>" + table(sums)
@@ -99,7 +99,7 @@ def live_section():
 def build():
     matrix = json.loads((STACK / "replay" / "matrix.json").read_text())
     example = json.loads((STACK / "example-trace.json").read_text())
-    template = (Path(__file__).with_name("stack_report.html")).read_text(encoding="utf-8")
+    template = Path(__file__).with_name("report.html").read_text(encoding="utf-8")
     page = (template.replace("<!--TABLE-->", table(matrix)).replace("<!--TRACE-->", trace(example))
             .replace("<!--LIVE-->", live_section()))
     OUT.write_text(page, encoding="utf-8")
