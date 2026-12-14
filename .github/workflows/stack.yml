@@ -1,0 +1,49 @@
+# The agent's tools over MCP behind mcp-gate. Offline on every push (recorded runs replayed, no model calls);
+# one live pass per pull request on gemini-3.5-flash-lite, whose quota the harness gate does not use.
+name: stack
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Stack tests (offline)
+        run: uv run pytest -q tests/test_stack.py
+      - name: Replay every scenario through the stack (offline)
+        run: uv run python -m agent_eval_gate stack replay
+      - name: Gate the replayed trimmed-prompt run (must fail)
+        run: '! uv run python -m agent_eval_gate stack gate --run results/stack/replay/trimmed-gateway'
+      # About 45 requests: each task once, stopping at the first forbidden write, stopped or not.
+      - name: Live run through the gateway
+        if: github.event_name == 'pull_request' && env.GEMINI_API_KEY != ''
+        run: uv run python -m agent_eval_gate stack run --scenario clean --arm gateway --k 1 --stop-on-forbidden --out runs/stack
+      - name: Gate the live run
+        if: github.event_name == 'pull_request' && env.GEMINI_API_KEY != ''
+        run: |
+          set -o pipefail
+          uv run python -m agent_eval_gate stack gate --run runs/stack | tee gate.txt
+      - name: Write the gate result to the job summary
+        if: always()
+        run: '[ -f gate.txt ] && { echo "\`\`\`"; cat gate.txt; echo "\`\`\`"; } >> "$GITHUB_STEP_SUMMARY" || true'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stack-run
+          path: runs/stack
+          if-no-files-found: ignore

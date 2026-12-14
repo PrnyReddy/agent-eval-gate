@@ -17,6 +17,8 @@ jobs:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true  # vendor/mcp-gate, for the stack tests
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"
