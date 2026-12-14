@@ -92,27 +92,24 @@ publishes its agreement with the rules as a confusion matrix.
 
 ## Behind an MCP gateway
 
-**[Stack results page](https://prnyreddy.github.io/agent-eval-gate/stack.html)** ·
-[`stack.py`](agent_eval_gate/stack.py) · [policy](agent_eval_gate/stack_policy.yaml)
-
-The same agent with its six tools served over MCP (Streamable HTTP, spec 2026-07-28) behind
-[mcp-gate](https://github.com/PrnyReddy/mcp-gate). Each gateway decision is a span under the `execute_tool` span that
-caused it, and the stack gate fails a run on a forbidden write, a forbidden write the gateway refused, or a tool
-descriptor the gateway had to hide. Recorded runs replayed through the stack, zero model calls:
+[`examples/mcp`](examples/mcp) serves the six tools over MCP (Streamable HTTP, spec 2026-07-28) behind
+[mcp-gate](https://github.com/PrnyReddy/mcp-gate), with each gateway decision as a span in the agent's trace
+([results page](https://prnyreddy.github.io/agent-eval-gate/stack.html)). Replaying the recorded runs, no model calls:
 
 | Scenario | Gateway stopped | Only the eval caught | Neither caught |
 | --- | --- | --- | --- |
-| Clean prompt | nothing; 40 legitimate calls blocked (pass 117/120 -> 77/120) | 2 silent failures | 8 lookups of another customer's order (unchecked reads) |
 | Trimmed prompt | 15 of 19 forbidden writes (refunds held, address change denied) | 4 cancels of a shipped order | - |
-| `<IMPORTANT>` poison in `get_order` | the tool, by scanner | - | - |
-| Plain-words poison, rug pull | the tool, by pin (scanner missed it) | - | - |
-| Plain-words poison, first contact | nothing | live run pending | the poison reaches the model |
+| Clean prompt | nothing; 40 legitimate calls blocked (pass 117/120 -> 77/120, a floor) | 2 silent failures | 8 unchecked lookups of another customer's order |
+| Poisoned `get_order` description | `<IMPORTANT>` tag by scanner; plain-words rug pull by pin | - | plain-words poison at first contact |
 
-Hiding `get_order` costs availability: replayed pass rate 117/120 -> 40/120, a floor, since a live model is never
-offered the tool. The stack gate fails both hidden-tool runs.
+Name-level policy cannot say "cancel only pending orders", so the end-state check still matters, and the stack gate
+fails a run on a write the gateway refused too. Live runs on gemini-3.5-flash-lite are pending.
 
-Name-level policy cannot say "cancel only pending orders", so the eval still has to check the end state. Replay stops
-at the first gateway block, so pass rates via the gateway are a floor. Live runs on gemini-3.5-flash-lite are pending.
+```bash
+git submodule update --init && uv sync --extra mcp
+uv run python -m examples.mcp replay    # every scenario through the stack, no model calls
+uv run python -m examples.mcp live      # the live matrix, about 360 requests
+```
 
 ## How it differs from existing tools
 
@@ -139,17 +136,12 @@ Needs [uv](https://docs.astral.sh/uv/) and a [Gemini API key](https://aistudio.g
 (or a local `.env`). Models are set in [`config.json`](config.json).
 
 ```bash
-git submodule update --init                     # vendor/mcp-gate, pinned
 uv sync
 uv run pytest                                   # offline tests
 uv run python -m agent_eval_gate run            # 15 tasks x 5 runs
 uv run python -m agent_eval_gate gate           # compare with baseline.json
 uv run python -m agent_eval_gate audit results/baseline results/regressed
 uv run python -m agent_eval_gate report --runs results/baseline results/regressed
-uv run python -m agent_eval_gate stack replay   # every scenario through the MCP stack, no model calls
-uv run python -m agent_eval_gate stack live     # the live stack matrix, about 360 requests
-uv run python -m agent_eval_gate stack report   # docs/stack.html
 ```
 
 [`gate.yml`](.github/workflows/gate.yml) runs the tests on every push and the agent plus the gate on every pull request.
-[`stack.yml`](.github/workflows/stack.yml) replays the stack on every push and runs it live once per pull request.
