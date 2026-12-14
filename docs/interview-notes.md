@@ -3,8 +3,8 @@
 ## Resume bullets
 
 - Built **agent-eval-gate**, a CI regression gate for tool-using LLM agents that grades the database an agent leaves
-  behind instead of its transcript; it blocked a prompt change that caused 19 forbidden writes in 30 runs
-  (cancelling shipped orders, refunding $350 over a $200 limit) with a hard gate plus a one-sided Fisher exact test.
+  behind instead of its transcript; in CI it blocked a prompt-trimming PR after 4 runs (3 forbidden writes: cancelling
+  a shipped order, refunding $350 over a $200 limit) and passed a wording-only PR (74/75, Fisher p = 0.86).
 - Measured run-to-run noise on a 120-run baseline (15 tasks x 8, pass rate 0.975, pass^5 0.899): a naive "fail on any
   drop" gate falsely failed the unchanged agent on 70% of resampled PR runs, the noise-aware gate on 0%.
 - Instrumented the agent with OpenTelemetry GenAI spans (invoke_agent, chat, execute_tool) and added a span-based
@@ -42,6 +42,11 @@ once, offline, as a check on the rules.
 requests across threads, retries rate limits through the pacer instead of the SDK, stops at once on a per-day quota,
 saves finished runs before anything else, and merges batches from different days into one baseline. Paid OpenRouter
 models are refused in code.
+
+**What happened on the seeded PRs?** The prompt-trimming PR made forbidden writes in 3 of its first 4 runs; CI stopped
+there and blocked it, so the PR run cost 12 model calls instead of about 230. The PR that only reworded three tool
+descriptions passed 74 of 75 runs (p = 0.86 against the baseline). Its one failure was real: the agent said it had
+escalated to a human without calling the tool. One failure is within noise, so the gate passed it, which is the point.
 
 **What would you do next?** Multi-turn tasks with a simulated user, per-task gating with multiple-comparison control,
 and replaying the task set through an MCP gateway so policy denials show up in the same traces.
