@@ -1,0 +1,3 @@
+[submodule "vendor/mcp-gate"]
+	path = vendor/mcp-gate
+	url = https://github.com/PrnyReddy/mcp-gate

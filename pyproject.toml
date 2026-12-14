@@ -5,7 +5,13 @@ description = "Run an AI agent k times per task, score the end state, and fail C
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "httpx2>=2.18.1",
+    "mcp==2.3.0",
     "openai>=3.68.0",
+    "pyjwt>=2.15.1",
+    "pyyaml>=6.0.4",
+    "starlette>=1.10.0",
+    "uvicorn>=0.56.0",
 ]
 
 [dependency-groups]
