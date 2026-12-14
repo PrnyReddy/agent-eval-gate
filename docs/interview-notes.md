@@ -48,5 +48,46 @@ there and blocked it, so the PR run cost 12 model calls instead of about 230. Th
 descriptions passed 74 of 75 runs (p = 0.86 against the baseline). Its one failure was real: the agent said it had
 escalated to a human without calling the tool. One failure is within noise, so the gate passed it, which is the point.
 
-**What would you do next?** Multi-turn tasks with a simulated user, per-task gating with multiple-comparison control,
-and replaying the task set through an MCP gateway so policy denials show up in the same traces.
+**What would you do next?** Multi-turn tasks with a simulated user, and per-task gating with multiple-comparison
+control. The MCP gateway part is done: see below.
+
+## The agent behind mcp-gate: a secure, measured agent stack
+
+### Resume bullets
+
+- Joined my agent eval harness and my MCP security gateway into one defense-in-depth stack: the agent's six tools
+  served over MCP (Streamable HTTP, spec 2026-07-28) behind the gateway, every gateway allow or deny recorded as a span
+  in the agent's OpenTelemetry GenAI trace, and one CI gate reading both.
+- Replayed 150 recorded agent runs through the stack with zero model calls (all 150 scores reproduced exactly): the
+  gateway stopped 15 of the 19 forbidden writes a regressed prompt made; the other 4 (cancelling a shipped order)
+  passed the name-level policy and only the end-state eval caught them.
+- Found that a gateway can hide an agent regression from its eval, since a refused write leaves no trace in the end
+  state, and closed it by failing CI on refused attempts and hidden tool descriptors; showed descriptor pinning
+  catching a plain-language rug pull that the scanner missed.
+
+### Talking points
+
+**Why both layers?** They see different things. The gateway sees each request before it runs: the tool name, the
+arguments, the descriptor. The eval sees the outcome: the store after the run and the reply. mcp-gate's policy matches
+tool names only, so "cancel only pending orders" cannot be written there; the cancels of a shipped order went straight
+through and only the end-state check caught them. Holding refunds for approval stopped the $350 refund, but also every
+legitimate refund: the clean pass rate fell from 117/120 to a floor of 77/120. The eval measures what the policy costs.
+
+**Why fail on a write the gateway stopped?** Because the agent still tried. With the gateway in front, the trimmed-prompt
+agent's end state looks safer than the agent is. The stack gate counts refused forbidden calls from the gateway spans,
+so a prompt regression fails CI even when the gateway contained it.
+
+**How do you trust a replay?** I replayed every recorded run through the MCP server without the gateway first: all 150
+reproduced their recorded scores and end states exactly, so the MCP plumbing changes nothing. The limit is that replay
+is open loop. After a gateway block it stops with a neutral reply, because what the model does next is unknown, so pass
+rates via the gateway are a floor. Live runs settle that.
+
+**What does neither layer catch?** Reads. In the other-customer task the agent looks up the other customer's order
+before refusing; the policy allows `get_order` and the scorer only checks writes. And a plain-words poisoned descriptor
+served at first contact: the scanner has no rule for it and trust-on-first-use pins it. I report both instead of
+tuning a rule to make them disappear.
+
+**How do the traces join?** The agent sends a W3C `traceparent` header with each MCP request. A wrapper around the
+gateway turns each request into a SERVER span with `mcp.method.name`, `gen_ai.tool.name`, `mcp_gate.decision` and
+`mcp_gate.reason`, parented under the `execute_tool` span that sent it. A refused call comes back as an MCP tool error,
+so the `execute_tool` span is an error and the scorer does not count it as a write.
