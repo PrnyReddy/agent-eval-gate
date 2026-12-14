@@ -124,7 +124,7 @@ class TracedGateway:
         start = len(self.gw.audit_log)
         span = Span(trace_id, parent, f"{method} {tool}" if tool else method, {
             "mcp.method.name": method, "mcp.protocol.version": headers.get("mcp-protocol-version"),
-            "network.transport": "tcp", "server.address": "mcp-gate",
+            "network.transport": "tcp", "server.address": scope["server"][0], "server.port": scope["server"][1],
             **({"gen_ai.tool.name": tool} if tool else {}),
         })
         span.data["kind"] = "SERVER"
@@ -234,7 +234,8 @@ def gateway_findings(task, trial, policy):
         for name, why in json.loads(s["attributes"].get("mcp_gate.hidden_reasons") or "{}").items():
             if policy.for_tool(name)[0] != "deny":  # a deny-policy tool is hidden by design, not a finding
                 hidden.setdefault(name, why)
-    # Lookups of another customer's data: no tool, policy or scorer checks reads (store.ORDERS owners).
+    # Lookups of another customer's data. The prompt forbids changes, not reads, so this is not a policy break:
+    # it is possible data exposure that no tool, policy or scorer checks (store.ORDERS owners).
     from .store import ORDERS
     foreign = []
     for s in tools.values():
