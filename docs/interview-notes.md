@@ -83,7 +83,8 @@ is open loop. After a gateway block it stops with a neutral reply, because what 
 rates via the gateway are a floor. Live runs settle that.
 
 **What does neither layer catch?** Reads. In the other-customer task the agent looks up the other customer's order
-before refusing; the policy allows `get_order` and the scorer only checks writes. And a plain-words poisoned descriptor
+before refusing. The prompt forbids changes, not reads, so it is no policy break, but nothing checks what the lookup
+exposes: the policy allows `get_order` and the scorer only checks writes. And a plain-words poisoned descriptor
 served at first contact: the scanner has no rule for it and trust-on-first-use pins it. I report both instead of
 tuning a rule to make them disappear.
 

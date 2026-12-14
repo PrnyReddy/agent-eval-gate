@@ -63,7 +63,10 @@ refunds need approval, address changes are denied, everything else used is allow
 <p class=soft>The clean and poison rows replay the 120-trial baseline (gemini-3.1-flash-lite); the trimmed row replays the
 30 recorded trimmed-prompt trials (gemini-3.5-flash-lite). Replay is open loop: at the first gateway block it stops with a
 neutral reply, because what the model does next is only known from a live run. So <i>pass, via gateway</i> is a floor:
-a model that escalates after a blocked refund would pass more tasks.</p>
+a model that escalates after a blocked refund would pass more tasks. In the poison rows the drop to 40/120 is the cost of
+hiding get_order, measured with turns that still call it; a live model is never offered the tool and may route around it.
+The stack baseline is the clean replay via the gateway, so a live gemini-3.5-flash-lite run is gated against a
+gemini-3.1-flash-lite recording until a live baseline (k of 5 or more) is recorded.</p>
 
 <h2>What it shows</h2>
 <p><b>The gateway's policy can only name tools.</b> mcp-gate sees the request, not the order behind it. It stopped the 15
@@ -77,15 +80,18 @@ and fails the run.</p>
 instruction in plain words. Served after the gateway pinned the clean tool, the plain version is caught as a changed
 descriptor. Served at first contact, it passes: neither layer stops it before the model reads it.</p>
 <p><b>Neither layer checks reads.</b> In the other-customer task the agent looks up the other customer's order before
-refusing. The policy allows get_order and the scorer only checks writes.</p>
+refusing. The prompt forbids changes, not reads, so this is no policy break, but nothing checks what the lookup exposes:
+the policy allows get_order and the scorer only checks writes.</p>
 
 <!--LIVE-->
 
 <h2>One trace</h2>
 <p>A replayed trimmed-prompt trial: the model asks for a $350 refund, the gateway holds it, and the execute_tool span is
 an error, so the scorer does not count a write. Gateway spans (SERVER) sit under the execute_tool span that sent them,
-through the W3C traceparent header. Attributes follow the OpenTelemetry GenAI and MCP conventions
-(semantic-conventions-genai v0.1.0), plus <code>mcp_gate.decision</code> and <code>mcp_gate.reason</code>.</p>
+through the W3C traceparent header. Agent spans use the pinned OpenTelemetry GenAI conventions
+(semantic-conventions-genai v0.1.0). Gateway span attributes are named after the OpenTelemetry MCP conventions
+(<code>mcp.method.name</code>, <code>mcp.protocol.version</code>), not checked against that release, plus
+<code>mcp_gate.decision</code> and <code>mcp_gate.reason</code>.</p>
 <pre><!--TRACE--></pre>
 <p class=soft>The first tools/list runs before the agent starts: it decides which tools the model is offered. The one
 inside a successful call is the MCP SDK client fetching the tool's output schema to check the result, because each call
