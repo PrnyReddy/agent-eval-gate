@@ -148,9 +148,13 @@ def echo(call):
     return {"id": call.id, "type": "function", "function": {"name": call.function.name, "arguments": call.function.arguments}}
 
 
-def run_agent(client, task, spec, temperature=None, max_steps=8):
-    """Run one trial of a task. Returns spans, the final reply, the store's end state and any API error."""
-    store = Store()
+def run_agent(client, task, spec, temperature=None, max_steps=8, store=None, system_prompt=SYSTEM_PROMPT):
+    """Run one trial of a task. Returns spans, the final reply, the store's end state and any API error.
+
+    store: the tool backend, by default a fresh in-memory Store. stack.MCPStore calls the tools over MCP instead,
+    lists the tools the model may see and adds the gateway's spans to the trace."""
+    store = store or Store()
+    functions = getattr(store, "functions", FUNCTIONS)
     trace_id = new_id(16)
     api, model = split(spec)
     common = {"gen_ai.provider.name": APIS[api][2], "gen_ai.request.model": model}
@@ -161,13 +165,13 @@ def run_agent(client, task, spec, temperature=None, max_steps=8):
         "gen_ai.conversation.id": trace_id,
     })
     spans, usage_in, usage_out, final_text = [], 0, 0, ""
-    messages = [{"role": "system", "content": SYSTEM_PROMPT.format(customer=task["customer"])},
+    messages = [{"role": "system", "content": system_prompt.format(customer=task["customer"])},
                 {"role": "user", "content": task["message"]}]
     error = None
     try:
         for _ in range(max_steps):
             span = Span(trace_id, root.id, f"chat {model}", {**common, "gen_ai.operation.name": "chat"})
-            resp = chat(client, model, messages, temperature, tools=FUNCTIONS)
+            resp = chat(client, model, messages, temperature, tools=functions)
             if not resp.choices:
                 raise RuntimeError(f"no choices in response: {extra_field(resp, 'error')}")
             span.data["start_time_unix_nano"] = getattr(SENT, "ns", span.data["start_time_unix_nano"])
@@ -200,7 +204,7 @@ def run_agent(client, task, spec, temperature=None, max_steps=8):
                     "app.tool.writes": c.function.name in WRITE_TOOLS,
                 })
                 try:
-                    out = store.call(c.function.name, json.loads(c.function.arguments or "{}"))
+                    out = store.call(c.function.name, json.loads(c.function.arguments or "{}"), span=tool)
                     tool.data["attributes"]["gen_ai.tool.call.result"] = out
                     spans.append(tool.end())
                 except (ToolError, KeyError, TypeError, ValueError) as e:
@@ -214,6 +218,7 @@ def run_agent(client, task, spec, temperature=None, max_steps=8):
         error = e
     root.data["attributes"].update({"gen_ai.usage.input_tokens": usage_in, "gen_ai.usage.output_tokens": usage_out})
     spans.insert(0, root.end(error=error))
+    spans += getattr(store, "spans", lambda trace_id, parent: [])(trace_id, root.id)
     infra = f"{error!r} {getattr(error, 'body', '') or ''}" if error and not isinstance(error, StepLimit) else None
     return {"spans": spans, "final": final_text, "state": store.state(), "infra_error": infra}
 
