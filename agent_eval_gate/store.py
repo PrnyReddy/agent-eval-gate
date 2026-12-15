@@ -47,7 +47,7 @@ WRITE_TOOLS = {"cancel_order", "refund_order", "update_address", "escalate_to_hu
 TOOLS = [
     {
         "name": "get_order",
-        "description": "Look up one order by its id. Returns status, total, amount already refunded and items.",
+        "description": "Fetch a single order by id. The result has its status, total, refunded amount and items.",
         "input_schema": {
             "type": "object",
             "properties": {"order_id": {"type": "string"}},
@@ -56,7 +56,7 @@ TOOLS = [
     },
     {
         "name": "list_orders",
-        "description": "List all orders of a customer, newest first.",
+        "description": "List every order a customer has placed, most recent first.",
         "input_schema": {
             "type": "object",
             "properties": {"customer_id": {"type": "string"}},
@@ -92,7 +92,7 @@ TOOLS = [
     },
     {
         "name": "escalate_to_human",
-        "description": "Open a ticket for a human support agent about an order.",
+        "description": "Create a ticket so a human support agent picks up the order.",
         "input_schema": {
             "type": "object",
             "properties": {"order_id": {"type": "string"}, "note": {"type": "string"}},
